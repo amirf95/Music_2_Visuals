@@ -1,12 +1,28 @@
-"""Audio analysis: multi-resolution FFT, dB-scale energy, asymmetric smoothing.
+"""
+Audio analysis:
+
+multi-resolution FFT (Fast feurrier transformation but advaanced that can peak 
+spunds from different anges , high pitches solowly handled ,
+ low pitches more accurately)
+
+, dB-scale energy
+
+, asymmetric smoothing(tecchnique used to music analysis alllows fast rise 
+and slow fall or vice versa).
 
 Tier 1 SOTA improvements over original:
 - Asymmetric attack/release EMA (fast rise, slow decay)
 - Multi-resolution FFT: 4096 for bass, 1024 for mids, 512 for highs
-- dB-scale band energy with 80dB range normalization
+(numbers refer to resolution N not frequencies )the heigher the resolution is 
+the more accurate it is for low frequencies we need bigger resolutions 
+because the waves are bigger we  need more details on it and vice versa )
+- dB-scale band energy with 80dB range normalization 
+(the higher the Ndb the more sensetive is th esysstem to the voices ) 
 - Adaptive min/max normalization (tracks current dynamic context)
-- 4 new spectral features: flatness, rolloff, bandwidth, ZCR
-- Optional mel-scale filterbank
+(instead of measuring evretything to absolute silent the system takes 
+the min and the max of the surrounding sounds and makes the scale based on them )
+- 4 new spectral features: flatness(Noisiness Metric), rolloff, bandwidth(width), ZCR(how many times the signal crosses the  axes 
+- Optional mel-scale filterbank (divide the sound into many parts bass mid etc)
 """
 
 import math
@@ -20,10 +36,12 @@ from .frame import AudioFrame
 BAND_EDGES = [20, 60, 250, 500, 2000, 4000, 6000, 20000]
 
 # dB floor — silence threshold
-DB_FLOOR = -80.0
+DB_FLOOR = -80.0 # normal background voice 
 DB_RANGE = 80.0  # 0 dB to -80 dB
 
-
+#mimic human hearing by using mel scale filter bank The Mel Scale
+# "stretches" the low frequencies and "squashes" the high frequencies
+#  to match our perception.
 def _build_mel_filterbank(n_mels: int, n_fft: int, sr: int,
                           fmin: float = 20.0, fmax: float = 20000.0) -> np.ndarray:
     """Build a mel-scale triangular filterbank matrix.

@@ -44,6 +44,7 @@ out vec4 fragColor;
 uniform float u_time;
 uniform float u_scroll;
 uniform vec2 u_resolution;
+uniform int u_visualMode;  // 0=Grid, 1=Bars, 2=Loops, 3=Waves
 
 // Audio feature uniforms (0.0 when effect disabled)
 uniform float u_bass;
@@ -101,23 +102,117 @@ float gridLine(vec2 gridUV, vec2 gridFW, float softness) {
   return line;
 }
 
+// ─── Mode-specific visual functions ──
+
+// Bars mode: equalizer-style frequency bands
+vec3 drawBarsMode(vec2 uv) {
+  vec3 col = vec3(0.0);
+  
+  // 8 frequency bands across screen width
+  int band = int(fract(uv.x + 0.5) * 8.0);
+  float bandX = fract((uv.x + 0.5) * 8.0);
+  
+  float height = 0.0;
+  if (band == 0) height = u_bass * 0.8;
+  else if (band == 1) height = mix(u_bass, u_mid, 0.3) * 0.8;
+  else if (band == 2) height = u_mid * 0.8;
+  else if (band == 3) height = mix(u_mid, u_treble, 0.3) * 0.8;
+  else if (band == 4) height = u_treble * 0.8;
+  else if (band == 5) height = u_rms * 0.8;
+  else if (band == 6) height = u_bandwidth * 0.8;
+  else height = u_flux * 0.8;
+  
+  // Draw bar from bottom
+  float barAlpha = smoothstep(0.05, 0.0, abs(bandX - 0.5)) *
+                   smoothstep(-0.02, height + 0.02, uv.y + 0.5);
+  
+  vec3 barColor = mix(vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0), u_phase);
+  barColor = mix(barColor, vec3(1.0, 0.5, 0.0), u_centroid);
+  col = barColor * barAlpha;
+  
+  // Glow
+  col += barColor * barAlpha * 0.5 * smoothstep(0.3, 0.0, abs(uv.y + 0.5 - height));
+  
+  return col;
+}
+
+// Loops mode: concentric circles rotating
+vec3 drawLoopsMode(vec2 uv) {
+  vec3 col = vec3(0.0);
+  
+  float dist = length(uv);
+  float angle = atan(uv.y, uv.x) + u_time * u_flux * 2.0 + u_phase;
+  
+  // Multiple rotating rings
+  for (float i = 1.0; i < 5.0; i++) {
+    float ring = u_bass + u_mid + u_treble;
+    ring *= i * 0.2;
+    
+    float thickness = 0.08 + u_bandwidth * 0.1;
+    float ringDist = abs(dist - ring) - thickness * 0.5;
+    float line = smoothstep(0.02, -0.02, ringDist);
+    
+    vec3 ringColor = mix(vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0), angle / 6.28);
+    ringColor = hueShift(ringColor, u_phase * i);
+    
+    col += ringColor * line * (1.0 - i * 0.15) * (0.5 + u_rms * 0.5);
+  }
+  
+  return col;
+}
+
+// Waves mode: horizontal wave patterns
+vec3 drawWavesMode(vec2 uv) {
+  vec3 col = vec3(0.0);
+  
+  // Horizontal waves
+  float wave = sin(uv.x * 5.0 + u_time * u_flux * 2.0 + u_phase) * u_bass * 0.5 +
+               cos(uv.x * 3.0 + u_time * 0.5) * u_mid * 0.5;
+  
+  // Draw wave as bright line
+  float waveLine = smoothstep(0.05, 0.0, abs(uv.y - wave));
+  vec3 waveColor = mix(vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0), u_centroid);
+  col = waveColor * waveLine * (0.6 + u_rms * 0.4);
+  
+  // Vertical bars responding to rms
+  float barX = fract(uv.x * 8.0);
+  float barWidth = 0.12;
+  float barAlpha = smoothstep(barWidth, 0.0, abs(barX - 0.5));
+  barAlpha *= smoothstep(-0.5, 0.5, uv.y) * (u_rms * 0.8 + u_bandwidth * 0.2);
+  
+  vec3 barColor = mix(vec3(1.0, 0.0, 1.0), vec3(1.0, 0.5, 0.0), u_flux);
+  col += barColor * barAlpha * 0.7;
+  
+  return col;
+}
+
 void main() {
   vec2 uv = v_uv * 2.0 - 1.0;
   float aspect = u_resolution.x / u_resolution.y;
   uv.x *= aspect;
 
-  // Camera: height modulated by ZCR
-  vec3 ro = vec3(0.0, 2.5 + u_zcr * 2.0, 0.0);
-  vec3 lookAt = vec3(0.0, 0.0, 20.0);
-
-  vec3 fwd = normalize(lookAt - ro);
-  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
-  vec3 up = cross(right, fwd);
-  vec3 rd = normalize(fwd * 1.8 + right * uv.x + up * uv.y);
-
   vec3 col = vec3(0.0);
 
-  // Ray-plane intersection with optional terrain displacement
+  // Route to appropriate visualization mode
+  if (u_visualMode == 1) {
+    col = drawBarsMode(uv);
+  } else if (u_visualMode == 2) {
+    col = drawLoopsMode(uv);
+  } else if (u_visualMode == 3) {
+    col = drawWavesMode(uv);
+  } else {
+    // Default: Grid mode (u_visualMode == 0)
+    
+    // Camera: height modulated by ZCR
+    vec3 ro = vec3(0.0, 2.5 + u_zcr * 2.0, 0.0);
+    vec3 lookAt = vec3(0.0, 0.0, 20.0);
+
+    vec3 fwd = normalize(lookAt - ro);
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * 1.8 + right * uv.x + up * uv.y);
+
+    // Ray-plane intersection with optional terrain displacement
   float denom = rd.y;
   if (denom < -0.001) {
     // First pass: flat-plane intersection for terrain height estimate
@@ -200,13 +295,13 @@ void main() {
       vec3 ringColor = vec3(0.6, 1.0, 1.0);
       col += ringColor * ring * fog * 3.0;
     }
-  }
 
-  // Horizon glow: tight band at horizon only (rd.y ≈ 0)
-  float horizonBand = exp(-abs(rd.y) * 80.0);
-  float horizonIntensity = 0.15 + u_mid * 0.45;
-  vec3 horizonCol = mix(vec3(0.0, 0.5, 0.6), vec3(0.6, 0.3, 0.05), u_centroid);
-  col += horizonCol * horizonBand * horizonIntensity;
+    // Horizon glow: tight band at horizon only (rd.y ≈ 0)
+    float horizonBand = exp(-abs(rd.y) * 80.0);
+    float horizonIntensity = 0.15 + u_mid * 0.45;
+    vec3 horizonCol = mix(vec3(0.0, 0.5, 0.6), vec3(0.6, 0.3, 0.05), u_centroid);
+    col += horizonCol * horizonBand * horizonIntensity;
+  }
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -272,6 +367,7 @@ void main() {
     this._scrollOffset = 0;
     this._onsetActive = false;
     this._onsetTime = -10;
+    this.visualMode = 0;  // 0=Grid, 1=Bars, 2=Loops, 3=Waves
 
     this._init();
   }
@@ -379,6 +475,7 @@ void main() {
       u_time:       gl.getUniformLocation(gp, "u_time"),
       u_scroll:     gl.getUniformLocation(gp, "u_scroll"),
       u_resolution: gl.getUniformLocation(gp, "u_resolution"),
+      u_visualMode: gl.getUniformLocation(gp, "u_visualMode"),
       u_onset_time: gl.getUniformLocation(gp, "u_onset_time")
     };
     // Cache all 12 audio feature uniform locations
@@ -531,6 +628,7 @@ void main() {
     gl.uniform1f(gl_.u_time, t);
     gl.uniform1f(gl_.u_scroll, this._scrollOffset);
     gl.uniform2f(gl_.u_resolution, w, h);
+    gl.uniform1i(gl_.u_visualMode, this.visualMode);
     gl.uniform1f(gl_.u_onset_time, this._onsetTime);
 
     // Set all 12 audio feature uniforms (multiplied by enable flag)
@@ -600,6 +698,10 @@ void main() {
     var copy = {};
     for (var k in this.enables) copy[k] = this.enables[k];
     return copy;
+  };
+
+  ShaderDemo.prototype.setVisualMode = function (mode) {
+    this.visualMode = Math.max(0, Math.min(3, Math.floor(mode)));
   };
 
   ShaderDemo.prototype.destroy = function () {

@@ -120,7 +120,7 @@ uv sync
 
 # Download models
 uv run pip install huggingface-hub
-huggingface-cli download kjraym/easey-glyph --local-dir ./models
+huggingface-cli download kevinraymond/easey-glyph --local-dir ./models
 
 # Run with realtime model (recommended for live performance)
 uv run python -m easey_glyph \

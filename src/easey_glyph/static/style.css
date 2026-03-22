@@ -1299,6 +1299,125 @@ html, body {
   border-color: var(--accent);
 }
 
+/* ─── Demo Panel Styles ─── */
+
+.demo-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(0, 0, 0, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  max-width: 300px;
+  z-index: 1000;
+  backdrop-filter: blur(10px);
+}
+
+.demo-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.demo-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.demo-panel-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.demo-panel-val {
+  font-size: 11px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  min-width: 30px;
+  text-align: right;
+}
+
+.demo-bg-upload {
+  display: none;
+}
+
+.demo-bg-label {
+  padding: 6px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.demo-bg-label:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.demo-bg-slider {
+  flex: 1;
+  min-width: 60px;
+}
+
+.demo-visual-select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  outline: none;
+  min-width: 80px;
+}
+
+.demo-visual-select:focus {
+  border-color: var(--accent);
+}
+
+.demo-feature-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.demo-feature-bar {
+  flex: 1;
+  height: 12px;
+  background: var(--bg-section);
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+
+.demo-feature-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-dim), var(--accent));
+  border-radius: 6px;
+  width: 0%;
+  transition: width 0.1s ease-out;
+}
+
+.demo-feature-enable {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .map-thresh-display {
   font-size: 9px;
   color: var(--text-dim);
@@ -2457,5 +2576,56 @@ body.is-mobile [data-morph].active {
 
 .demo-panel-row.disabled .demo-panel-bar-fill {
   background: rgba(255, 255, 255, 0.15);
+}
+
+/* Background Image Upload Styles */
+.demo-bg-upload {
+  display: none;
+}
+
+.demo-bg-label {
+  background: rgba(0, 200, 220, 0.1);
+  border: 1px solid rgba(0, 200, 220, 0.3);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  margin-right: 8px;
+}
+
+.demo-bg-label:hover {
+  background: rgba(0, 200, 220, 0.2);
+  border-color: rgba(0, 200, 220, 0.5);
+}
+
+.demo-bg-slider {
+  width: 60px;
+  height: 4px;
+  -webkit-appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  outline: none;
+  flex-shrink: 0;
+}
+
+.demo-bg-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  background: #00ccd8;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.demo-bg-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: #00ccd8;
+  border-radius: 50%;
+  cursor: pointer;
+  border: none;
 }
 

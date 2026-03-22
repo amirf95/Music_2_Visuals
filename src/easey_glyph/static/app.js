@@ -3339,6 +3339,91 @@
       })(keys[i], row);
     }
 
+    // Background Image Section
+    var bgTitle = document.createElement("div");
+    bgTitle.className = "demo-panel-title";
+    bgTitle.textContent = "Background Image";
+    panel.appendChild(bgTitle);
+
+    var bgRow = document.createElement("div");
+    bgRow.className = "demo-panel-row";
+
+    var bgUpload = document.createElement("input");
+    bgUpload.type = "file";
+    bgUpload.accept = "image/*";
+    bgUpload.className = "demo-bg-upload";
+    bgUpload.id = "demo-bg-upload";
+
+    var bgLabel = document.createElement("label");
+    bgLabel.className = "demo-bg-label";
+    bgLabel.htmlFor = "demo-bg-upload";
+    bgLabel.textContent = "Load Background Image";
+
+    var bgReactLabel = document.createElement("span");
+    bgReactLabel.className = "demo-panel-label";
+    bgReactLabel.textContent = "Reactivity";
+
+    var bgReactSlider = document.createElement("input");
+    bgReactSlider.type = "range";
+    bgReactSlider.min = "0";
+    bgReactSlider.max = "1";
+    bgReactSlider.step = "0.1";
+    bgReactSlider.value = "1.0";
+    bgReactSlider.className = "demo-bg-slider";
+
+    var bgReactVal = document.createElement("span");
+    bgReactVal.className = "demo-panel-val";
+    bgReactVal.textContent = "1.0";
+
+    var visualModeLabel = document.createElement("span");
+    visualModeLabel.className = "demo-panel-label";
+    visualModeLabel.textContent = "Visual Mode";
+
+    var visualModeSelect = document.createElement("select");
+    visualModeSelect.className = "demo-visual-select";
+    var modes = ["Grid", "Bars", "Loops", "Waves"];
+    for (var i = 0; i < modes.length; i++) {
+      var option = document.createElement("option");
+      option.value = i;
+      option.textContent = modes[i];
+      visualModeSelect.appendChild(option);
+    }
+    visualModeSelect.value = "0";
+
+    bgRow.appendChild(bgUpload);
+    bgRow.appendChild(bgLabel);
+    bgRow.appendChild(bgReactLabel);
+    bgRow.appendChild(bgReactSlider);
+    bgRow.appendChild(bgReactVal);
+    bgRow.appendChild(visualModeLabel);
+    bgRow.appendChild(visualModeSelect);
+    panel.appendChild(bgRow);
+
+    // Background image upload handler
+    bgUpload.addEventListener("change", function(e) {
+      var file = e.target.files[0];
+      if (file && shaderDemo) {
+        var reader = new FileReader();
+        reader.onload = function(event) {
+          shaderDemo.loadBackgroundImage(event.target.result);
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    // Background reactivity slider
+    bgReactSlider.addEventListener("input", function(e) {
+      var val = parseFloat(this.value);
+      bgReactVal.textContent = val.toFixed(1);
+      if (shaderDemo) shaderDemo.setBackgroundReact(val);
+    });
+
+    // Visual mode selector
+    visualModeSelect.addEventListener("change", function(e) {
+      var val = parseInt(this.value);
+      if (shaderDemo) shaderDemo.setVisualMode(val);
+    });
+
     // Prevent panel interactions from bubbling to canvas
     panel.addEventListener("mousedown", function (e) { e.stopPropagation(); });
     panel.addEventListener("click", function (e) { e.stopPropagation(); });
@@ -3409,9 +3494,11 @@
       if (!shaderDemo.isSupported()) {
         btn.classList.add("unsupported");
         btn.title = "WebGL2 context creation failed";
+        console.error("[App] ShaderDemo not supported");
         shaderDemo = null;
         return;
       }
+      console.log("[App] ShaderDemo created successfully");
     }
 
     // Activate
