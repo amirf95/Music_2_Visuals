@@ -45,6 +45,9 @@ uniform float u_time;
 uniform float u_scroll;
 uniform vec2 u_resolution;
 uniform int u_visualMode;  // 0=Grid, 1=Bars, 2=Loops, 3=Waves
+uniform sampler2D u_backgroundTex;  // Background image texture
+uniform float u_backgroundReact;    // How much the background reacts to audio (0-1)
+uniform int u_hasBackground;        // 1 if background texture is loaded, 0 otherwise
 
 // Audio feature uniforms (0.0 when effect disabled)
 uniform float u_bass;
@@ -105,8 +108,8 @@ float gridLine(vec2 gridUV, vec2 gridFW, float softness) {
 // ─── Mode-specific visual functions ──
 
 // Bars mode: equalizer-style frequency bands
-vec3 drawBarsMode(vec2 uv) {
-  vec3 col = vec3(0.0);
+vec3 drawBarsMode(vec2 uv, vec3 bgColor) {
+  vec3 col = bgColor;
   
   // 8 frequency bands across screen width
   int band = int(fract(uv.x + 0.5) * 8.0);
@@ -128,7 +131,7 @@ vec3 drawBarsMode(vec2 uv) {
   
   vec3 barColor = mix(vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0), u_phase);
   barColor = mix(barColor, vec3(1.0, 0.5, 0.0), u_centroid);
-  col = barColor * barAlpha;
+  col += barColor * barAlpha;
   
   // Glow
   col += barColor * barAlpha * 0.5 * smoothstep(0.3, 0.0, abs(uv.y + 0.5 - height));
@@ -137,8 +140,8 @@ vec3 drawBarsMode(vec2 uv) {
 }
 
 // Loops mode: concentric circles rotating
-vec3 drawLoopsMode(vec2 uv) {
-  vec3 col = vec3(0.0);
+vec3 drawLoopsMode(vec2 uv, vec3 bgColor) {
+  vec3 col = bgColor;
   
   float dist = length(uv);
   float angle = atan(uv.y, uv.x) + u_time * u_flux * 2.0 + u_phase;
@@ -162,8 +165,8 @@ vec3 drawLoopsMode(vec2 uv) {
 }
 
 // Waves mode: horizontal wave patterns
-vec3 drawWavesMode(vec2 uv) {
-  vec3 col = vec3(0.0);
+vec3 drawWavesMode(vec2 uv, vec3 bgColor) {
+  vec3 col = bgColor;
   
   // Horizontal waves
   float wave = sin(uv.x * 5.0 + u_time * u_flux * 2.0 + u_phase) * u_bass * 0.5 +
@@ -172,7 +175,7 @@ vec3 drawWavesMode(vec2 uv) {
   // Draw wave as bright line
   float waveLine = smoothstep(0.05, 0.0, abs(uv.y - wave));
   vec3 waveColor = mix(vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0), u_centroid);
-  col = waveColor * waveLine * (0.6 + u_rms * 0.4);
+  col += waveColor * waveLine * (0.6 + u_rms * 0.4);
   
   // Vertical bars responding to rms
   float barX = fract(uv.x * 8.0);
@@ -193,13 +196,34 @@ void main() {
 
   vec3 col = vec3(0.0);
 
+  // BACKGROUND: Photo with audio-reactive effects (only if texture is loaded)
+  vec3 bgColor = vec3(0.0);
+  if (u_hasBackground == 1) {
+    vec2 bgUV = v_uv;
+    bgUV += vec2(sin(bgUV.y * 10.0 + u_time * 0.5) * u_flux * u_backgroundReact * 0.1,
+                 cos(bgUV.x * 8.0 + u_time * 0.3) * u_flatness * u_backgroundReact * 0.1);
+    bgColor = texture(u_backgroundTex, bgUV).rgb;
+
+    float brightness = 0.3 + u_rms * 0.7;
+    bgColor *= brightness;
+
+    bgColor.r += u_centroid * 0.3;
+    bgColor.b += u_bandwidth * 0.2;
+    bgColor.g += u_rolloff * 0.05;
+
+    float noise = sin(bgUV.x * 50.0 + u_time * 2.0) * cos(bgUV.y * 30.0 + u_time * 1.5);
+    bgColor += noise * u_zcr * 0.1;
+  }
+
+  col = bgColor;
+
   // Route to appropriate visualization mode
   if (u_visualMode == 1) {
-    col = drawBarsMode(uv);
+    col = drawBarsMode(uv, bgColor);
   } else if (u_visualMode == 2) {
-    col = drawLoopsMode(uv);
+    col = drawLoopsMode(uv, bgColor);
   } else if (u_visualMode == 3) {
-    col = drawWavesMode(uv);
+    col = drawWavesMode(uv, bgColor);
   } else {
     // Default: Grid mode (u_visualMode == 0)
     
@@ -213,94 +237,95 @@ void main() {
     vec3 rd = normalize(fwd * 1.8 + right * uv.x + up * uv.y);
 
     // Ray-plane intersection with optional terrain displacement
-  float denom = rd.y;
-  if (denom < -0.001) {
-    // First pass: flat-plane intersection for terrain height estimate
-    float t0 = -ro.y / denom;
-    vec3 p0 = ro + rd * t0;
+    float denom = rd.y;
+    if (denom < -0.001) {
+      // First pass: flat-plane intersection for terrain height estimate
+      float t0 = -ro.y / denom;
+      vec3 p0 = ro + rd * t0;
 
-    // Terrain wave displacement (bass) — gentle rolling hills
-    float wz = p0.z + u_scroll;
-    float waveHeight = u_bass * 1.0 * (
-      sin(p0.x * 0.4 + wz * 0.25 + u_time * 0.4) * 0.6 +
-      sin(p0.x * 0.7 - wz * 0.4 + u_time * 0.7) * 0.4
-    );
+      // Terrain wave displacement (bass) — gentle rolling hills
+      float wz = p0.z + u_scroll;
+      float waveHeight = u_bass * 0.7* (
+        sin(p0.x * 0.4 + wz * 0.25 + u_time * 0.4) * 0.6 +
+        sin(p0.x * 0.7 - wz * 0.4 + u_time * 0.7) * 0.4
+      );
 
-    // Second pass: intersect with displaced plane at y=waveHeight
-    float t = -(ro.y - waveHeight) / denom;
-    if (t < 0.0) t = t0;
-    vec3 hitPos = ro + rd * t;
+      // Second pass: intersect with displaced plane at y=waveHeight
+      float t = -(ro.y - waveHeight) / denom;
+      if (t < 0.0) t = t0;
+      vec3 hitPos = ro + rd * t;
 
-    // World-space XZ with scroll
-    vec2 worldXZ = hitPos.xz + vec2(0.0, u_scroll);
+      // World-space XZ with scroll
+      vec2 worldXZ = hitPos.xz + vec2(0.0, u_scroll);
 
-    // Grid parameters: scale from bandwidth (subtle breathing)
-    float gridSize = 0.8 + u_bandwidth * 0.4;
-    float majorSize = gridSize * 5.0;
+      // Grid parameters: scale from bandwidth (subtle breathing)
+      float gridSize = 0.8 + u_bandwidth * 0.4;
+      float majorSize = gridSize * 5.0;
 
-    // Line softness from flatness
-    float softness = 1.0 + u_flatness * 3.0;
+      // Line softness from flatness
+      float softness = 1.0 + u_flatness * 3.0;
 
-    // Grid coordinates + screen-space derivatives for AA
-    vec2 minorUV = fract(worldXZ / gridSize);
-    vec2 minorFW = fwidth(worldXZ / gridSize);
-    float line = gridLine(minorUV, minorFW, softness);
+      // Grid coordinates + screen-space derivatives for AA
+      vec2 minorUV = fract(worldXZ / gridSize);
+      vec2 minorFW = fwidth(worldXZ / gridSize);
+      float line = gridLine(minorUV, minorFW, softness);
 
-    vec2 majorUV = fract(worldXZ / majorSize);
-    vec2 majorFW = fwidth(worldXZ / majorSize);
-    float majorLine = gridLine(majorUV, majorFW, softness);
+      vec2 majorUV = fract(worldXZ / majorSize);
+      vec2 majorFW = fwidth(worldXZ / majorSize);
+      float majorLine = gridLine(majorUV, majorFW, softness);
 
-    // Distance fog: draw distance from rolloff
-    float fogExp = 0.02 + (1.0 - u_rolloff) * 0.06;
-    float fog = exp(-t * fogExp);
+      // Distance fog: draw distance from rolloff
+      float fogExp = 0.02 + (1.0 - u_rolloff) * 0.06;
+      float fog = exp(-t * fogExp);
 
-    // Base neon colors: slightly brighter cyan
-    vec3 lineColor = vec3(0.0, 0.9, 1.0);
-    vec3 majorColor = vec3(0.1, 0.95, 1.0);
+      // Base neon colors: neon purple
+      vec3 lineColor = vec3(0.8, 0.0, 1.0);
+      vec3 majorColor = vec3(1.0, 0.2, 1.0);
 
-    // Color temperature: cyan ↔ warm amber (centroid) — more saturated warm
-    lineColor = mix(lineColor, vec3(1.0, 0.5, 0.05), u_centroid);
-    majorColor = mix(majorColor, vec3(1.0, 0.55, 0.08), u_centroid);
+      // Color temperature: purple ↔ pink (centroid) - reduced intensity
+      lineColor = mix(lineColor, vec3(1.0, 0.3, 0.8), u_centroid * 0.5);
+      majorColor = mix(majorColor, vec3(1.0, 0.4, 0.9), u_centroid * 0.5);
 
-    // Hue rotation from beat_phase
-    if (u_phase > 0.001) {
-      lineColor = hueShift(lineColor, u_phase);
-      majorColor = hueShift(majorColor, u_phase);
+      // Hue rotation from beat_phase
+      if (u_phase > 0.001) {
+        lineColor = hueShift(lineColor, u_phase);
+        majorColor = hueShift(majorColor, u_phase);
+      }
+
+      // Minor line brightness from treble — dim at rest, treble reveals them
+      float minorBright = 0.12 + u_treble * 0.88;
+
+      // Combine: minor lines + major lines
+      col = bgColor + lineColor * line * minorBright + majorColor * majorLine * 1.2;
+      col *= fog;
+
+      // Proximity glow: also scaled by minorBright so treble controls ALL minor visibility
+      float proxGlow = smoothstep(30.0, 2.0, t) * (0.4 + u_flux * 0.2);
+      col += lineColor * line * proxGlow * minorBright * fog;
+
+      // Overall brightness from RMS (higher floor, smoother scaling)
+      col *= 0.65 + u_rms * 0.7;
+
+      // Pulse ring from onset — bright expanding ring
+      float ringAge = u_time - u_onset_time;
+      if (ringAge >= 0.0 && ringAge < 1.2) {
+        float ringRadius = ringAge * 25.0;
+        float distFromCenter = length(hitPos.xz - vec2(0.0, 8.0));
+        float ringDist = abs(distFromCenter - ringRadius);
+        float ringWidth = 0.2 + ringAge * 1.0;
+        float ring = 1.0 - smoothstep(0.0, ringWidth, ringDist);
+        ring *= max(0.0, 1.0 - ringAge / 1.2);
+        // Bright purple flash, distinct from grid lines
+        vec3 ringColor = vec3(1.0, 0.4, 1.0);
+        col += ringColor * ring * fog * 3.0;
+      }
+
+      // Horizon glow: tight band at horizon only (rd.y ≈ 0)
+      float horizonBand = exp(-abs(rd.y) * 80.0);
+      float horizonIntensity = 0.15 + u_mid * 0.45;
+      vec3 horizonCol = mix(vec3(0.3, 0.0, 0.5), vec3(0.8, 0.2, 0.9), u_centroid);
+      col += horizonCol * horizonBand * horizonIntensity;
     }
-
-    // Minor line brightness from treble — dim at rest, treble reveals them
-    float minorBright = 0.12 + u_treble * 0.88;
-
-    // Combine: minor lines + major lines
-    col = lineColor * line * minorBright + majorColor * majorLine * 1.2;
-    col *= fog;
-
-    // Proximity glow: also scaled by minorBright so treble controls ALL minor visibility
-    float proxGlow = smoothstep(30.0, 2.0, t) * (0.4 + u_flux * 0.2);
-    col += lineColor * line * proxGlow * minorBright * fog;
-
-    // Overall brightness from RMS (higher floor, smoother scaling)
-    col *= 0.65 + u_rms * 0.7;
-
-    // Pulse ring from onset — bright expanding ring
-    float ringAge = u_time - u_onset_time;
-    if (ringAge >= 0.0 && ringAge < 1.2) {
-      float ringRadius = ringAge * 25.0;
-      float distFromCenter = length(hitPos.xz - vec2(0.0, 8.0));
-      float ringDist = abs(distFromCenter - ringRadius);
-      float ringWidth = 0.2 + ringAge * 1.0;
-      float ring = 1.0 - smoothstep(0.0, ringWidth, ringDist);
-      ring *= max(0.0, 1.0 - ringAge / 1.2);
-      // Bright white-cyan flash, distinct from grid lines
-      vec3 ringColor = vec3(0.6, 1.0, 1.0);
-      col += ringColor * ring * fog * 3.0;
-    }
-
-    // Horizon glow: tight band at horizon only (rd.y ≈ 0)
-    float horizonBand = exp(-abs(rd.y) * 80.0);
-    float horizonIntensity = 0.15 + u_mid * 0.45;
-    vec3 horizonCol = mix(vec3(0.0, 0.5, 0.6), vec3(0.6, 0.3, 0.05), u_centroid);
-    col += horizonCol * horizonBand * horizonIntensity;
   }
 
   fragColor = vec4(col, 1.0);
@@ -368,6 +393,8 @@ void main() {
     this._onsetActive = false;
     this._onsetTime = -10;
     this.visualMode = 0;  // 0=Grid, 1=Bars, 2=Loops, 3=Waves
+    this.backgroundTex = null;
+    this.backgroundReact = 1.0;
 
     this._init();
   }
@@ -476,6 +503,9 @@ void main() {
       u_scroll:     gl.getUniformLocation(gp, "u_scroll"),
       u_resolution: gl.getUniformLocation(gp, "u_resolution"),
       u_visualMode: gl.getUniformLocation(gp, "u_visualMode"),
+      u_backgroundTex: gl.getUniformLocation(gp, "u_backgroundTex"),
+      u_backgroundReact: gl.getUniformLocation(gp, "u_backgroundReact"),
+      u_hasBackground: gl.getUniformLocation(gp, "u_hasBackground"),
       u_onset_time: gl.getUniformLocation(gp, "u_onset_time")
     };
     // Cache all 12 audio feature uniform locations
@@ -577,12 +607,15 @@ void main() {
       var rate = raw > cur ? attack : release;
       this.features[key] = cur + (raw - cur) * Math.min(1.0, rate * dt);
     }
+    console.log("Smoothed features:", this.features);
   };
 
   // ─── Render loop ──────────────────────────────────────────────
 
   ShaderDemo.prototype._render = function (timestamp) {
     if (!this.running) return;
+    
+    console.log("ShaderDemo render loop running, visualMode:", this.visualMode);
     var gl = this.gl;
     if (!gl) return;
 
@@ -624,19 +657,32 @@ void main() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbos.main.fb);
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.programs.grid);
+    console.log("Using grid shader program:", this.programs.grid);
     var gl_ = this.uniformLocs.grid;
     gl.uniform1f(gl_.u_time, t);
     gl.uniform1f(gl_.u_scroll, this._scrollOffset);
     gl.uniform2f(gl_.u_resolution, w, h);
     gl.uniform1i(gl_.u_visualMode, this.visualMode);
+    gl.uniform1f(gl_.u_backgroundReact, this.backgroundReact);
+    gl.uniform1i(gl_.u_hasBackground, this.backgroundTex ? 1 : 0);
     gl.uniform1f(gl_.u_onset_time, this._onsetTime);
 
-    // Set all 12 audio feature uniforms (multiplied by enable flag)
+    // Bind background texture
+    if (this.backgroundTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.backgroundTex);
+      gl.uniform1i(gl_.u_backgroundTex, 1);
+    }
+
+    // Set all 12 audio feature uniforms (multiplied by enable flag and global amplification)
     for (var i = 0; i < FEATURE_KEYS.length; i++) {
       var loc = gl_[UNIFORM_NAMES[i]];
       if (loc === null) continue;
-      var val = this.features[FEATURE_KEYS[i]] * (this.enables[FEATURE_KEYS[i]] ? 1.0 : 0.0);
+      var val = this.features[FEATURE_KEYS[i]] * (this.enables[FEATURE_KEYS[i]] ? 1.0 : 0.0) ; // Amplification can be made in here if desired
       gl.uniform1f(loc, val);
+      if (i === 0) { // Log just the first one to avoid spam
+        console.log("Setting shader uniform", UNIFORM_NAMES[i], "=", val, "(feature:", this.features[FEATURE_KEYS[i]], "enable:", this.enables[FEATURE_KEYS[i]]);
+      }
     }
 
     this._drawQuad();
@@ -651,6 +697,11 @@ void main() {
     gl.uniform1i(ol.u_color, 0);
     this._drawQuad();
 
+    var error = gl.getError();
+    if (error !== gl.NO_ERROR) {
+      console.error("WebGL error:", error);
+    }
+
     this.rafId = requestAnimationFrame(this._render.bind(this));
   };
 
@@ -663,6 +714,7 @@ void main() {
   ShaderDemo.prototype.start = function () {
     if (!this.gl || this.running) return;
     this.running = true;
+    console.log("ShaderDemo started, visualMode:", this.visualMode);
     this.startTime = performance.now();
     this._lastFrameTime = 0;
     this._scrollOffset = 0;
@@ -680,6 +732,7 @@ void main() {
 
   ShaderDemo.prototype.updateFeatures = function (obj) {
     if (!obj) return;
+    console.log("Received audio features:", obj);
     for (var i = 0; i < FEATURE_KEYS.length; i++) {
       var key = FEATURE_KEYS[i];
       if (obj[key] !== undefined) {
@@ -691,6 +744,7 @@ void main() {
   ShaderDemo.prototype.setEnable = function (key, val) {
     if (this.enables.hasOwnProperty(key)) {
       this.enables[key] = !!val;
+      console.log("Set enable for", key, "to", !!val);
     }
   };
 
@@ -702,6 +756,32 @@ void main() {
 
   ShaderDemo.prototype.setVisualMode = function (mode) {
     this.visualMode = Math.max(0, Math.min(3, Math.floor(mode)));
+  };
+
+  ShaderDemo.prototype.loadBackgroundImage = function (dataUrl) {
+    var gl = this.gl;
+    if (!gl) return;
+
+    var img = new Image();
+    var self = this;
+    img.onload = function() {
+      if (self.backgroundTex) {
+        gl.deleteTexture(self.backgroundTex);
+      }
+      self.backgroundTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, self.backgroundTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    };
+    img.src = dataUrl;
+  };
+
+  ShaderDemo.prototype.setBackgroundReact = function (val) {
+    this.backgroundReact = Math.max(0.0, Math.min(1.0, val));
   };
 
   ShaderDemo.prototype.destroy = function () {
