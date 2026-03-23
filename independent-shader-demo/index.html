@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Independent Shader Demo</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Independent Shader Demo</h1>
+    <div class="controls">
+      <button id="btn-start">Start Demo</button>
+      <button id="btn-stop" disabled>Stop Demo</button>
+      <button id="btn-mic">Use Microphone</button>
+      <label class="file-btn">
+        Load Audio File
+        <input id="file-input" type="file" accept="audio/*" hidden>
+      </label>
+      <label class="file-btn">
+        Background Image
+        <input id="bg-input" type="file" accept="image/*" hidden>
+      </label>
+      <label class="slider-wrap">
+        BG React
+        <input id="bg-react" type="range" min="0" max="1" step="0.01" value="1">
+      </label>
+      <label class="select-wrap">
+        Mode
+        <select id="visual-mode">
+          <option value="0">Grid</option>
+          <option value="1">Bars</option>
+          <option value="2">Loops</option>
+          <option value="3">Waves</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <canvas id="demo-canvas" class="demo-canvas"></canvas>
+    <aside class="panel" id="feature-panel"></aside>
+  </main>
+
+  <footer class="status">
+    <span id="audio-status">Audio: idle</span>
+    <span id="beat-status">Beat: --</span>
+    <span id="bpm-status">BPM: --</span>
+  </footer>
+
+  <script src="./shader_demo.js"></script>
+  <script src="./audio_features.js"></script>
+  <script src="./main.js"></script>
+</body>
+</html>
