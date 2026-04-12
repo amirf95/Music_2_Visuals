@@ -317,7 +317,21 @@ async def _broadcast_sync(update: dict, exclude: WebSocket | None = None):
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return HTMLResponse(
-        (STATIC_DIR / "index.html").read_text(),
+        (STATIC_DIR / "index.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+@app.get("/shader-demo", response_class=HTMLResponse)
+async def shader_demo_page():
+    """Fullscreen WebGL shader demo with main console hidden; same client as /."""
+    path = STATIC_DIR / "index.html"
+    text = path.read_text(encoding="utf-8")
+    # Single-class body tag from static/index.html — adds demo-shell for CSS + JS boot.
+    if "<body>" in text:
+        text = text.replace("<body>", '<body class="demo-shell">', 1)
+    return HTMLResponse(
+        text,
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 

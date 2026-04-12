@@ -180,6 +180,7 @@ def main():
     url = f"http://localhost:{args.port}"
     hostname = socket.gethostname()
     print(f"\n  Open: {url}")
+    print(f"  Shader demo (fullscreen WebGL, auto live audio): {url}/shader-demo")
     print(f"  Mobile: http://{hostname}.local:{args.port}\n")
 
     if not args.no_open:

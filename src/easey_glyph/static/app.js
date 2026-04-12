@@ -205,6 +205,11 @@
   var _demoHudTimer = null;
   var _demoPanelVisible = false;
   var _demoPanelRows = [];
+  // Fullscreen shader entrypoint: /shader-demo (body.demo-shell) — hide main UI, auto live + demo
+  var _shellHintAdded = false;
+  function isShaderShell() {
+    return document.body.classList.contains("demo-shell");
+  }
 
   var canvas = document.getElementById("canvas");
   var ctx = canvas.getContext("2d");
@@ -299,6 +304,17 @@
       // Re-establish camera mode on reconnect
       if (cameraActive) {
         send({ type: "camera_start" });
+      }
+      // Shader demo shell: server-side live capture + start WebGL demo (features from WS meta)
+      if (isShaderShell()) {
+        send({ type: "mode", mode: "live" });
+        document.querySelectorAll(".mode-btn").forEach(function (b) {
+          b.classList.toggle("active", b.dataset.mode === "live");
+        });
+        updateFileUploadVisibility();
+        _appendShaderShellHint();
+        activateDemo();
+        if (!_demoPanelVisible) toggleDemoPanel();
       }
     };
 
@@ -3461,29 +3477,48 @@
     }
   }
 
-  function toggleDemo() {
+  function _appendShaderShellHint() {
+    if (!isShaderShell() || _shellHintAdded) return;
+    _shellHintAdded = true;
+    var hint = document.createElement("div");
+    hint.className = "demo-shell-hint";
+    hint.innerHTML =
+      "Live audio uses the <strong>server</strong> input device (the machine running Python), not the browser mic. " +
+      "<kbd>Esc</kbd> exit demo &amp; show full UI · <kbd>D</kbd> demo · <kbd>C</kbd> effects panel";
+    document.body.appendChild(hint);
+  }
+
+  function deactivateDemo() {
+    var canvasEl = document.getElementById("demo-canvas");
+    var hud = document.getElementById("demo-hud");
+    var btn = document.getElementById("btn-demo");
+    if (!demoActive) return;
+    demoActive = false;
+    if (canvasEl) canvasEl.classList.remove("active");
+    if (hud) hud.classList.remove("active");
+    if (btn) btn.classList.remove("active");
+    if (shaderDemo) shaderDemo.stop();
+    _clearDemoHudTimer();
+    var panel = document.getElementById("demo-panel");
+    var panelBtn = document.getElementById("demo-panel-btn");
+    if (panel) panel.classList.remove("active");
+    if (panelBtn) panelBtn.classList.remove("active");
+    _demoPanelVisible = false;
+    if (document.body.classList.contains("demo-shell")) {
+      document.body.classList.remove("demo-shell");
+      _shellHintAdded = false;
+    }
+    var shellHint = document.querySelector(".demo-shell-hint");
+    if (shellHint) shellHint.remove();
+  }
+
+  function activateDemo() {
     var canvasEl = document.getElementById("demo-canvas");
     var hud = document.getElementById("demo-hud");
     var btn = document.getElementById("btn-demo");
     if (!canvasEl || !hud || !btn) return;
+    if (demoActive) return;
 
-    if (demoActive) {
-      demoActive = false;
-      canvasEl.classList.remove("active");
-      hud.classList.remove("active");
-      btn.classList.remove("active");
-      if (shaderDemo) shaderDemo.stop();
-      _clearDemoHudTimer();
-      // Hide panel on exit
-      var panel = document.getElementById("demo-panel");
-      var panelBtn = document.getElementById("demo-panel-btn");
-      if (panel) panel.classList.remove("active");
-      if (panelBtn) panelBtn.classList.remove("active");
-      _demoPanelVisible = false;
-      return;
-    }
-
-    // Lazy-create ShaderDemo on first toggle
     if (!shaderDemo) {
       if (!ShaderDemo.isWebGL2Supported()) {
         btn.classList.add("unsupported");
@@ -3501,13 +3536,25 @@
       console.log("[App] ShaderDemo created successfully");
     }
 
-    // Activate
     demoActive = true;
     canvasEl.classList.add("active");
     hud.classList.add("active");
     btn.classList.add("active");
     shaderDemo.start();
     _resetDemoHudTimer();
+  }
+
+  function toggleDemo() {
+    var canvasEl = document.getElementById("demo-canvas");
+    var hud = document.getElementById("demo-hud");
+    var btn = document.getElementById("btn-demo");
+    if (!canvasEl || !hud || !btn) return;
+
+    if (demoActive) {
+      deactivateDemo();
+      return;
+    }
+    activateDemo();
   }
 
   function _resetDemoHudTimer() {

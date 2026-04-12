@@ -2629,3 +2629,41 @@ body.is-mobile [data-morph].active {
   border: none;
 }
 
+/* ─── Shader demo shell (/shader-demo) — fullscreen WebGL, console hidden ─── */
+
+body.demo-shell .layout {
+  display: none !important;
+}
+
+body.demo-shell {
+  background: #000;
+}
+
+.demo-shell-hint {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, 92vw);
+  padding: 8px 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+  pointer-events: none;
+  z-index: 1002;
+  font-family: system-ui, "Segoe UI", sans-serif;
+}
+
+.demo-shell-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 0 1px;
+  font-size: 10px;
+  font-family: inherit;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
