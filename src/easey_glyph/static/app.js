@@ -371,6 +371,9 @@
       }
       ctx.drawImage(bmp, 0, 0);
       bmp.close();
+      if (shaderDemo && typeof shaderDemo.notifyNewPreviewFrame === "function") {
+        shaderDemo.notifyNewPreviewFrame();
+      }
 
       // A/B labels — DOM overlay (updated only when names change)
       var abLabelsEl = document.getElementById("ab-labels");
@@ -445,6 +448,25 @@
       }
     }
     elStatusMode.textContent = meta.mode;
+
+    var moodEl = document.getElementById("status-mood");
+    if (moodEl) {
+      var moodParts = [];
+      if (meta.mood_bridge && typeof meta.mood_bridge === "object") {
+        var mb = meta.mood_bridge;
+        if (mb.cfg_scale_effective != null) moodParts.push("CFG* " + mb.cfg_scale_effective);
+        if (mb.spectral_centroid != null) moodParts.push("cent " + mb.spectral_centroid);
+      }
+      if (meta.ai_health === "degraded") {
+        moodParts.push("AI !");
+        moodEl.classList.add("status-mood--warn");
+        if (meta.last_rt_error) moodEl.title = String(meta.last_rt_error).slice(0, 200);
+      } else {
+        moodEl.classList.remove("status-mood--warn");
+        moodEl.title = "Mood-conditioned AI: CFG* uses centroid + RMS (_apply_mood_bridge)";
+      }
+      moodEl.textContent = moodParts.length ? moodParts.join(" · ") : "";
+    }
 
     // Update mapping output bars in Mappings card
     if (meta.features) {
@@ -608,10 +630,15 @@
       }
     }
 
-    // Stream audio features to shader demo
-    if (shaderDemo && demoActive && meta.features) {
-      shaderDemo.updateFeatures(meta.features);
-      _updateDemoPanel(meta.features);
+    // Stream audio features + BPM to shader demo (BPM drives Deck & robots mode)
+    if (shaderDemo && demoActive) {
+      if (meta.features) {
+        shaderDemo.updateFeatures(meta.features);
+        _updateDemoPanel(meta.features);
+      }
+      if (meta.bpm !== undefined && meta.bpm !== null) {
+        shaderDemo.setBpmFromMeta(meta.bpm);
+      }
     }
 
     // Update badges
@@ -3299,6 +3326,12 @@
     var panel = document.getElementById("demo-panel");
     if (!panel || _demoPanelRows.length > 0) return;
 
+    var intro = document.createElement("p");
+    intro.className = "demo-panel-intro";
+    intro.textContent =
+      "Visual mode and audio effects work immediately. A custom background image is optional and never required for WebGL to compile or run.";
+    panel.appendChild(intro);
+
     var title = document.createElement("div");
     title.className = "demo-panel-title";
     title.textContent = "Audio Effects";
@@ -3355,25 +3388,110 @@
       })(keys[i], row);
     }
 
-    // Background Image Section
-    var bgTitle = document.createElement("div");
-    bgTitle.className = "demo-panel-title";
-    bgTitle.textContent = "Background Image";
-    panel.appendChild(bgTitle);
+    // Visual mode first — no background image required for shaders to compile / run
+    var modeRow = document.createElement("div");
+    modeRow.className = "demo-panel-row demo-panel-row--visual-mode";
+
+    var visualModeLabel = document.createElement("span");
+    visualModeLabel.className = "demo-panel-label";
+    visualModeLabel.textContent = "Visual Mode";
+
+    var visualModeSelect = document.createElement("select");
+    visualModeSelect.id = "demo-visual-select";
+    visualModeSelect.className = "demo-visual-select";
+    var modes = [
+      "Grid",
+      "Bars",
+      "Spectrum rings",
+      "Phase field",
+      "Fluid",
+      "Glyph field",
+      "Echo (preview)",
+      "Aurora",
+      "Glyph (AI raw)",
+      "Clean spectrum",
+      "Deck & robots",
+    ];
+    for (var i = 0; i < modes.length; i++) {
+      var option = document.createElement("option");
+      option.value = i;
+      option.textContent = modes[i];
+      visualModeSelect.appendChild(option);
+    }
+    visualModeSelect.value = "10";
+
+    modeRow.appendChild(visualModeLabel);
+    modeRow.appendChild(visualModeSelect);
+    panel.appendChild(modeRow);
+
+    var bgDetails = document.createElement("details");
+    bgDetails.className = "demo-panel-bg-details";
+    bgDetails.open = false;
+
+    var bgSummary = document.createElement("summary");
+    bgSummary.className = "demo-panel-bg-summary";
+    bgSummary.textContent = "Background image (optional — skip for built-in)";
+    bgDetails.appendChild(bgSummary);
+
+    var bgHint = document.createElement("p");
+    bgHint.className = "demo-panel-intro";
+    bgHint.textContent =
+      "You can ignore this block completely. No file is required for compilation or playback.";
+    bgDetails.appendChild(bgHint);
+
+    // Use a div (not <form>) so the file input is never part of a submittable form —
+    // no implicit validation or Enter-key submit; background stays fully optional.
+    var bgForm = document.createElement("div");
+    bgForm.className = "demo-panel-bg-form";
 
     var bgRow = document.createElement("div");
-    bgRow.className = "demo-panel-row";
+    bgRow.className = "demo-panel-row demo-panel-row--bg-upload";
 
     var bgUpload = document.createElement("input");
     bgUpload.type = "file";
     bgUpload.accept = "image/*";
-    bgUpload.className = "demo-bg-upload";
+    bgUpload.className = "demo-bg-upload visually-hidden";
     bgUpload.id = "demo-bg-upload";
+    bgUpload.removeAttribute("name");
+    bgUpload.required = false;
+    bgUpload.setAttribute("aria-required", "false");
+    bgUpload.setAttribute("autocomplete", "off");
+    bgUpload.tabIndex = -1;
+    bgUpload.setAttribute(
+      "title",
+      "Optional — leave empty; shader uses a built-in procedural background."
+    );
+    if (bgUpload.setCustomValidity) bgUpload.setCustomValidity("");
+    bgUpload.addEventListener("invalid", function (ev) {
+      ev.preventDefault();
+      if (bgUpload.setCustomValidity) bgUpload.setCustomValidity("");
+    });
 
-    var bgLabel = document.createElement("label");
-    bgLabel.className = "demo-bg-label";
-    bgLabel.htmlFor = "demo-bg-upload";
-    bgLabel.textContent = "Load Background Image";
+    var browseBgBtn = document.createElement("button");
+    browseBgBtn.type = "button";
+    browseBgBtn.className = "demo-bg-browse";
+    browseBgBtn.textContent = "Add custom background…";
+    browseBgBtn.title = "Optional — shaders already run without choosing a file";
+    browseBgBtn.setAttribute("aria-label", "Optional: add a custom background image");
+    browseBgBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      bgUpload.click();
+    });
+
+    var clearBgBtn = document.createElement("button");
+    clearBgBtn.type = "button";
+    clearBgBtn.className = "demo-bg-clear";
+    clearBgBtn.textContent = "Remove";
+    clearBgBtn.title = "Clear background and use procedural only";
+
+    bgRow.appendChild(bgUpload);
+    bgRow.appendChild(browseBgBtn);
+    bgRow.appendChild(clearBgBtn);
+    bgForm.appendChild(bgRow);
+
+    var reactRow = document.createElement("div");
+    reactRow.className = "demo-panel-row demo-panel-row--bg-react";
 
     var bgReactLabel = document.createElement("span");
     bgReactLabel.className = "demo-panel-label";
@@ -3391,29 +3509,18 @@
     bgReactVal.className = "demo-panel-val";
     bgReactVal.textContent = "1.0";
 
-    var visualModeLabel = document.createElement("span");
-    visualModeLabel.className = "demo-panel-label";
-    visualModeLabel.textContent = "Visual Mode";
+    reactRow.appendChild(bgReactLabel);
+    reactRow.appendChild(bgReactSlider);
+    reactRow.appendChild(bgReactVal);
+    bgForm.appendChild(reactRow);
+    bgDetails.appendChild(bgForm);
+    panel.appendChild(bgDetails);
 
-    var visualModeSelect = document.createElement("select");
-    visualModeSelect.className = "demo-visual-select";
-    var modes = ["Grid", "Bars", "Loops", "Waves"];
-    for (var i = 0; i < modes.length; i++) {
-      var option = document.createElement("option");
-      option.value = i;
-      option.textContent = modes[i];
-      visualModeSelect.appendChild(option);
-    }
-    visualModeSelect.value = "0";
-
-    bgRow.appendChild(bgUpload);
-    bgRow.appendChild(bgLabel);
-    bgRow.appendChild(bgReactLabel);
-    bgRow.appendChild(bgReactSlider);
-    bgRow.appendChild(bgReactVal);
-    bgRow.appendChild(visualModeLabel);
-    bgRow.appendChild(visualModeSelect);
-    panel.appendChild(bgRow);
+    clearBgBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      bgUpload.value = "";
+      if (shaderDemo) shaderDemo.clearBackgroundImage();
+    });
 
     // Background image upload handler
     bgUpload.addEventListener("change", function(e) {

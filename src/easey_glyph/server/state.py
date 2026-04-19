@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import threading
 import time
 from dataclasses import dataclass, replace
 
@@ -79,10 +80,21 @@ class PresetSnapshot:
 class ServerState:
     """Single mutable state object for the live server."""
 
-    def __init__(self, model, model_cfg, device, steps=8, preview_size=512, pool_size=64):
+    def __init__(
+        self,
+        model,
+        model_cfg,
+        device,
+        steps=8,
+        preview_size=512,
+        pool_size=64,
+        checkpoint_path: str | None = None,
+    ):
         self.model = model
         self.model_cfg = model_cfg
         self.device = device
+        self.checkpoint_path = checkpoint_path
+        self._swap_lock = threading.Lock()
         self.preview_base = preview_size  # base dimension (longest side)
         self.preview_size: tuple[int, int] = (preview_size, preview_size)
 

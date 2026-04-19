@@ -9,8 +9,9 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 from PIL import Image
 
@@ -32,6 +33,7 @@ from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
 from easey_glyph.midi.input import MIDIInput
 from easey_glyph.midi.mapping import MIDIMapping
 from easey_glyph.server.state import AudioMapping, PresetSnapshot, ServerState
+from easey_glyph.audio.frame import AudioFrame
 
 import numpy as np
 import torch
@@ -39,7 +41,38 @@ import torch
 STATIC_DIR = Path(__file__).parent.parent / "static"
 UPLOAD_DIR = Path("uploads")
 
-app = FastAPI(title="EASEy-GLYPH")
+
+def _safe_upload_basename(name: str | None) -> str:
+    """Reject path traversal; return a single path segment for disk storage."""
+    if not name or not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=400, detail="Missing or empty filename")
+    if "/" in name or "\\" in name or ".." in name:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base = Path(name).name
+    if not base or base in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return base
+
+
+def _resolved_audio_file(filename: str) -> Path | None:
+    """Map URL filename to a file under UPLOAD_DIR only (no traversal)."""
+    if not filename or ".." in filename:
+        return None
+    if "/" in filename or "\\" in filename:
+        return None
+    safe = Path(filename).name
+    if not safe:
+        return None
+    try:
+        root = UPLOAD_DIR.resolve()
+        candidate = (UPLOAD_DIR / safe).resolve()
+        candidate.relative_to(root)
+    except (ValueError, OSError):
+        return None
+    return candidate if candidate.is_file() else None
+
+
+app = FastAPI(title="Audio_2_Visual")
 
 # Global state — set by __main__.py before starting uvicorn
 state: ServerState | None = None
@@ -63,6 +96,7 @@ _rt_future = None
 _pending_grid = None  # Async result held until next beat edge for smooth swap
 _pending_is_evolution: bool = False  # Whether pending grid came from feedback evolution
 _rt_pending_is_evolution: bool = False  # Whether in-flight generation is evolution
+_rt_last_error: str | None = None  # Last realtime-gen failure (OOM/CUDA); exposed as ai_health in meta
 
 # ---------------------------------------------------------------------------
 # Camera pipeline state
@@ -187,6 +221,18 @@ def set_state(s: ServerState):
     state = s
 
 
+# Minimal Audio_2_Visual shell at `/` + optional multi-checkpoint remix (set from __main__)
+AUDIO_VISUAL_SHELL: bool = False
+MODELS_DIR: Path | None = None
+
+
+def set_shell_flags(audio_visual: bool, models_dir: Path | None) -> None:
+    """Configure whether `/` serves index.html and where to scan for flow checkpoints."""
+    global AUDIO_VISUAL_SHELL, MODELS_DIR
+    AUDIO_VISUAL_SHELL = audio_visual
+    MODELS_DIR = models_dir
+
+
 @app.on_event("startup")
 async def _on_startup():
     global _frame_cond
@@ -278,6 +324,19 @@ def _build_state_snapshot() -> dict:
             "lo_thresh": m.lo_thresh,
             "hi_thresh": m.hi_thresh,
         }
+    af0 = state.get_audio_frame()
+    mood0: dict = {
+        "spectral_centroid": round(af0.spectral_centroid, 4),
+        "rms": round(af0.rms, 4),
+        "cfg_scale_base": round(state.grid_pool.cfg_scale, 4)
+        if state.grid_pool.cfg_scale > 0
+        else None,
+        "cfg_scale_effective": round(
+            _mood_effective_cfg_scale(state.grid_pool.cfg_scale, af0), 4
+        )
+        if state.grid_pool.cfg_scale > 0
+        else None,
+    }
     return {
         "type": "init_state",
         "params": params,
@@ -295,6 +354,11 @@ def _build_state_snapshot() -> dict:
         "ab_enabled": state.ab_enabled,
         "ab_preset_a": state.ab_preset_a_name,
         "ab_preset_b": state.ab_preset_b_name,
+        "shell": "audio_visual" if AUDIO_VISUAL_SHELL else "full",
+        "checkpoint_path": getattr(state, "checkpoint_path", None),
+        "mood_bridge": mood0,
+        "ai_health": "ok" if _rt_last_error is None else "degraded",
+        "last_rt_error": _rt_last_error,
     }
 
 
@@ -316,19 +380,47 @@ async def _broadcast_sync(update: dict, exclude: WebSocket | None = None):
 
 @app.get("/", response_class=HTMLResponse)
 async def index():
+    """Full glyph console or minimal Audio_2_Visual shell when --audio-visual is set."""
+    if AUDIO_VISUAL_SHELL:
+        path = STATIC_DIR / "index.html"
+    else:
+        path = STATIC_DIR / "full_app.html"
     return HTMLResponse(
-        (STATIC_DIR / "index.html").read_text(encoding="utf-8"),
+        path.read_text(encoding="utf-8"),
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 
 
+@app.get("/full", response_class=HTMLResponse)
+async def full_console_page():
+    """Full glyph + preset console (always available when the model server is running)."""
+    return HTMLResponse(
+        (STATIC_DIR / "full_app.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/flow-models")
+async def api_flow_models():
+    """List pretrained realtime FlowUNet checkpoints under MODELS_DIR (basename-only for switching)."""
+    if MODELS_DIR is None or not MODELS_DIR.is_dir():
+        return {"models": []}
+    models: list[dict] = []
+    for p in sorted(MODELS_DIR.glob("easey-glyph-flow-*-realtime.safetensors")):
+        short = p.name.removeprefix("easey-glyph-flow-").removesuffix(
+            "-realtime.safetensors"
+        )
+        label = short.replace("-", " ").title()
+        models.append({"id": p.name, "label": label, "path": p.name})
+    return {"models": models}
+
+
 @app.get("/shader-demo", response_class=HTMLResponse)
 async def shader_demo_page():
-    """Fullscreen WebGL shader demo with main console hidden; same client as /."""
-    path = STATIC_DIR / "index.html"
+    """Fullscreen shader shell using the full HTML client with layout hidden."""
+    path = STATIC_DIR / "full_app.html"
     text = path.read_text(encoding="utf-8")
-    # Single-class body tag from static/index.html — adds demo-shell for CSS + JS boot.
-    if "<body>" in text:
+    if "<body>" in text and "demo-shell" not in text.split("<body", 1)[1][:120]:
         text = text.replace("<body>", '<body class="demo-shell">', 1)
     return HTMLResponse(
         text,
@@ -358,7 +450,8 @@ async def serve_static(path: str):
 @app.post("/api/upload")
 async def upload_audio(file: UploadFile):
     UPLOAD_DIR.mkdir(exist_ok=True)
-    dest = UPLOAD_DIR / file.filename
+    safe_name = _safe_upload_basename(file.filename)
+    dest = UPLOAD_DIR / safe_name
     with open(dest, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
@@ -373,7 +466,7 @@ async def upload_audio(file: UploadFile):
 
     state.file_frames = frames
     state.file_analysis_fps = sr / 1024
-    state.audio_filename = file.filename
+    state.audio_filename = safe_name
     state.audio_time = 0.0
     state._last_file_idx = -1
 
@@ -381,8 +474,8 @@ async def upload_audio(file: UploadFile):
     beats = sum(1 for f in frames if f.is_beat)
 
     return {
-        "filename": file.filename,
-        "url": f"/audio/{file.filename}",
+        "filename": safe_name,
+        "url": f"/audio/{quote(safe_name, safe='')}",
         "duration": round(duration, 2),
         "beats": beats,
         "analysis_fps": round(state.file_analysis_fps, 1),
@@ -391,8 +484,8 @@ async def upload_audio(file: UploadFile):
 
 @app.get("/audio/{filename}")
 async def serve_audio(filename: str):
-    file = UPLOAD_DIR / filename
-    if file.exists():
+    file = _resolved_audio_file(filename)
+    if file is not None:
         suffix = file.suffix.lower()
         media = {
             ".wav": "audio/wav",
@@ -882,6 +975,48 @@ def _audio_frame_to_tensor(audio_frame, device) -> torch.Tensor:
     return torch.tensor([features], dtype=torch.float32, device=device)
 
 
+def _apply_mood_bridge(audio: torch.Tensor, af: AudioFrame) -> torch.Tensor:
+    """Explicit affective mapping: timbre/energy → CFG channel weights (documentable).
+
+    Report / demo: WebSocket ``meta["mood_bridge"]`` mirrors these inputs; pool + realtime
+    generation both use this tensor when ``cfg_audio == "live"`` and ``cfg_scale > 0``.
+
+    Channel order matches _audio_frame_to_tensor:
+      0 bass, 1 mid, 2 treble, 3 rms, 4 phase, 5 onset,
+      6 spectral_centroid, 7 flux, 8 flatness, 9 rolloff, 10 bandwidth, 11 zcr
+
+    Intended mapping for reports / demos:
+      - Dark / bass-heavy music (spectral_centroid LOW): louder bass/mid conditioning weights.
+      - Bright / airy music (spectral_centroid HIGH): louder treble + centroid channel weights.
+      - RMS LOW: conditioned vector stays closer to neutral (music "dreaming" subtly).
+      - RMS HIGH: stronger deviation from 0.5 — music drives the model harder.
+
+    Used for: realtime/img2img submits (_make_cfg_audio) and GridPool snapshots
+    (set_live_audio_features after bridge in _render_one_frame_impl).
+    """
+    c = float(max(0.0, min(1.0, af.spectral_centroid)))
+    r = float(max(0.0, min(1.0, af.rms)))
+    out = audio.clone()
+    bass_w = 1.0 + 0.4 * (1.0 - c)
+    mid_w = 1.0 + 0.12 * (1.0 - abs(c - 0.5) * 2.0)
+    treble_w = 1.0 + 0.45 * c
+    out[:, 0] *= bass_w
+    out[:, 1] *= mid_w
+    out[:, 2] *= treble_w
+    out[:, 6] *= 1.0 + 0.3 * (c - 0.5) * 2.0
+    energy = 0.5 + 0.55 * (0.2 + 0.8 * r)
+    out = 0.5 + (out - 0.5) * energy
+    return torch.clamp(out, 0.0, 1.0)
+
+
+def _mood_effective_cfg_scale(base: float, af: AudioFrame) -> float:
+    """Louder passages use full CFG scale; quiet music reduces conditioning strength."""
+    if base <= 0:
+        return base
+    r = float(max(0.0, min(1.0, af.rms)))
+    return float(base * (0.45 + 0.55 * (0.12 + 0.88 * r)))
+
+
 def _make_cfg_audio(n: int = 1) -> torch.Tensor | None:
     """Build audio tensor for realtime/img2img CFG calls."""
     pool = state.grid_pool
@@ -890,7 +1025,8 @@ def _make_cfg_audio(n: int = 1) -> torch.Tensor | None:
     if pool.cfg_audio == "live":
         af = state.get_audio_frame()
         audio = _audio_frame_to_tensor(af, state.device).expand(n, -1)
-        return pool._apply_feature_mask(audio)
+        audio = pool._apply_feature_mask(audio)
+        return _apply_mood_bridge(audio, af)
     return torch.rand(n, 12, device=state.device)
 
 
@@ -899,6 +1035,8 @@ def _submit_rt_generation():
     global _rt_future, _rt_pending_is_evolution
     if _rt_future is not None or _camera_gen_future is not None:
         return
+    af = state.get_audio_frame()
+    cfg = _mood_effective_cfg_scale(state.grid_pool.cfg_scale, af)
     if state.img2img_enabled and state.img2img_source is not None:
         _rt_future = _rt_executor.submit(
             generate_single_grid_img2img,
@@ -909,7 +1047,7 @@ def _submit_rt_generation():
             solver=state.grid_pool.solver,
             schedule=state.grid_pool.schedule,
             audio=_make_cfg_audio(),
-            cfg_scale=state.grid_pool.cfg_scale,
+            cfg_scale=cfg,
         )
         _rt_pending_is_evolution = False
     elif state.feedback_strength < 1.0 and state.current_grid is not None:
@@ -923,7 +1061,7 @@ def _submit_rt_generation():
             solver=state.grid_pool.solver,
             schedule=state.grid_pool.schedule,
             audio=_make_cfg_audio(),
-            cfg_scale=state.grid_pool.cfg_scale,
+            cfg_scale=cfg,
         )
         _rt_pending_is_evolution = True
     elif state.gen_mode == "realtime":
@@ -934,9 +1072,104 @@ def _submit_rt_generation():
             solver=state.grid_pool.solver,
             schedule=state.grid_pool.schedule,
             audio=_make_cfg_audio(),
-            cfg_scale=state.grid_pool.cfg_scale,
+            cfg_scale=cfg,
         )
         _rt_pending_is_evolution = False
+
+
+def _safe_flow_checkpoint_path(basename: str) -> Path | None:
+    """Resolve a checkpoint basename under MODELS_DIR only (no traversal)."""
+    if MODELS_DIR is None or not basename or ".." in basename:
+        return None
+    if "/" in basename or "\\" in basename:
+        return None
+    safe = Path(basename).name
+    if not safe.endswith(".safetensors") or "easey-glyph-flow-" not in safe:
+        return None
+    candidate = (MODELS_DIR / safe).resolve()
+    root = MODELS_DIR.resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate if candidate.is_file() else None
+
+
+def _swap_checkpoint_sync(abs_path: Path) -> None:
+    """Hot-swap FlowUNet + grid pool. Loads weights outside the render lock, then swaps quickly."""
+    global _rt_future, _pending_grid, _pending_is_evolution, _rt_pending_is_evolution
+    global _camera_gen_future, _camera_result_grid, _camera_prev_grid
+
+    from easey_glyph.render.pipeline import GridPool, load_model
+
+    if _rt_future is not None:
+        _rt_future.cancel()
+        try:
+            _rt_future.result(timeout=2.0)
+        except Exception:
+            pass
+        _rt_future = None
+    if _camera_gen_future is not None:
+        _camera_gen_future.cancel()
+        try:
+            _camera_gen_future.result(timeout=2.0)
+        except Exception:
+            pass
+        _camera_gen_future = None
+
+    model, model_cfg = load_model(str(abs_path), state.device)
+    if state.device.type == "cuda":
+        import warnings
+
+        warnings.filterwarnings("ignore", message=".*Online softmax is disabled.*")
+        model = torch.compile(model)
+
+    with state._swap_lock:
+        old = state.grid_pool
+        steps = old.steps
+        pool_size = old.pool_size
+        low_water = old.low_water
+        solver = old.solver
+        schedule = old.schedule
+        cfg_scale = old.cfg_scale
+        cfg_audio = old.cfg_audio
+        cfg_mask = old.cfg_feature_mask
+        gen_mode = state.gen_mode
+
+        old.stop()
+
+        state.model = model
+        state.model_cfg = model_cfg
+        state.checkpoint_path = abs_path.name
+
+        gp = GridPool(
+            model,
+            model_cfg,
+            state.device,
+            steps=steps,
+            pool_size=pool_size,
+            low_water=low_water,
+        )
+        gp.update_solver(solver)
+        gp.update_schedule(schedule)
+        gp.update_cfg(cfg_scale=cfg_scale, cfg_audio=cfg_audio, cfg_feature_mask=cfg_mask)
+        if getattr(state, "coreml_model", None) is not None:
+            gp.coreml_model = state.coreml_model
+        state.grid_pool = gp
+        if gen_mode == "pool":
+            state.grid_pool.start()
+        else:
+            state.grid_pool.pause()
+
+        state.current_grid = None
+        state.prev_grid = None
+        _pending_grid = None
+        _pending_is_evolution = False
+        _rt_pending_is_evolution = False
+        _camera_result_grid = None
+        _camera_prev_grid = None
+
+        print(f"Checkpoint swapped → {state.checkpoint_path}")
 
 
 def _render_ab_side(snapshot, display_grid, audio_frame, params_base, side_size):
@@ -1006,15 +1239,22 @@ def _render_ab_preview(display_grid, audio_frame, params_base, preview_size, alp
 
 def _render_one_frame(include_preview: bool = True, preview_fraction: float = 1.0) -> tuple[bytes | None, str]:
     """Render a single frame. Called from the thread pool executor."""
+    with state._swap_lock:
+        return _render_one_frame_impl(include_preview, preview_fraction)
+
+
+def _render_one_frame_impl(include_preview: bool = True, preview_fraction: float = 1.0) -> tuple[bytes | None, str]:
+    """Render one frame; serialized with checkpoint hot-swap."""
     # Seed initial grids from pool once available
     state.try_seed_grids()
 
     audio_frame = state.get_audio_frame()
 
-    # Snapshot live audio features for pool CFG (if using live audio mode)
+    # Snapshot live audio for pool CFG — same mood-conditioned tensor as realtime jobs
     if state.grid_pool.cfg_scale > 0 and state.grid_pool.cfg_audio == "live":
-        state.grid_pool.set_live_audio_features(
-            _audio_frame_to_tensor(audio_frame, state.device))
+        t = _audio_frame_to_tensor(audio_frame, state.device)
+        t = _apply_mood_bridge(t, audio_frame)
+        state.grid_pool.set_live_audio_features(t)
 
     # Grid morph mode — fully decoupled from audio mappings
     if state.morph_mode == "frozen":
@@ -1025,7 +1265,7 @@ def _render_one_frame(include_preview: bool = True, preview_fraction: float = 1.
         morph_frame = audio_frame
 
     # Collect completed async result (defer swap to next beat edge)
-    global _rt_future, _pending_grid, _pending_is_evolution, _rt_pending_is_evolution
+    global _rt_future, _pending_grid, _pending_is_evolution, _rt_pending_is_evolution, _rt_last_error
     global _camera_gen_future, _camera_result_grid, _camera_prev_grid
     global _camera_swap_time, _camera_frames_generated
 
@@ -1037,11 +1277,14 @@ def _render_one_frame(include_preview: bool = True, preview_fraction: float = 1.
     if _rt_future is not None and _rt_future.done():
         try:
             g = _rt_future.result()
+            _rt_last_error = None
             if g is not None:
                 _pending_grid = g
                 _pending_is_evolution = _rt_pending_is_evolution
-        except Exception:
-            pass
+        except Exception as e:
+            # OOM or CUDA errors: log and keep render loop alive (capstone / live performance)
+            _rt_last_error = str(e)[:400]
+            print(f"Realtime generation error (GPU may OOM; visuals continue): {e}")
         _rt_future = None
 
         # Continuous realtime: immediately start next generation
@@ -1249,6 +1492,7 @@ def _render_one_frame(include_preview: bool = True, preview_fraction: float = 1.
         "mode": state.mode,
         "morph": state.morph_mode,
         "gen_mode": state.gen_mode,
+        "checkpoint_path": getattr(state, "checkpoint_path", None),
         "features": {
             "bass": round(audio_frame.bass, 3),
             "mid": round(audio_frame.mid, 3),
@@ -1298,6 +1542,22 @@ def _render_one_frame(include_preview: bool = True, preview_fraction: float = 1.
         "midi_vals": midi_vals,
         "midi_triggers_fired": list(_triggers_fired),
         "midi_last_cc": list(state.midi_last_cc) if state.midi_last_cc else None,
+        # Documentable affective bridge: timbre/energy → CFG (see _apply_mood_bridge, _mood_effective_cfg_scale)
+        "mood_bridge": {
+            "spectral_centroid": round(audio_frame.spectral_centroid, 4),
+            "rms": round(audio_frame.rms, 4),
+            "cfg_scale_base": round(state.grid_pool.cfg_scale, 4)
+            if state.grid_pool.cfg_scale > 0
+            else None,
+            "cfg_scale_effective": round(
+                _mood_effective_cfg_scale(state.grid_pool.cfg_scale, audio_frame), 4
+            )
+            if state.grid_pool.cfg_scale > 0
+            else None,
+        },
+        # Client "AI health" (performance monitor): ok unless last _rt_future raised
+        "ai_health": "ok" if _rt_last_error is None else "degraded",
+        "last_rt_error": _rt_last_error,
     }
 
     if state.source_mode == "camera":
@@ -1554,6 +1814,34 @@ async def _recv_loop(ws: WebSocket):
             state.stop_midi()
             if port_name:
                 state.start_midi(port_name)
+        elif msg_type == "switch_checkpoint":
+            rel = str(msg.get("path", ""))
+            path = _safe_flow_checkpoint_path(rel)
+            if path is None:
+                try:
+                    await ws.send_text(
+                        json.dumps({"type": "checkpoint_error", "error": "invalid checkpoint"})
+                    )
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    pass
+                continue
+            loop = asyncio.get_event_loop()
+            try:
+                await loop.run_in_executor(None, _swap_checkpoint_sync, path)
+                try:
+                    await ws.send_text(
+                        json.dumps({"type": "checkpoint_ok", "path": path.name})
+                    )
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    pass
+            except Exception as e:
+                print(f"Checkpoint swap error: {e}")
+                try:
+                    await ws.send_text(
+                        json.dumps({"type": "checkpoint_error", "error": str(e)})
+                    )
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    pass
 
 
 def _handle_param(msg: dict):

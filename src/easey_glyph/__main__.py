@@ -1,64 +1,66 @@
-"""EASEy-GLYPH live control panel.
+"""Audio_2_Visual — Emir Fenina.
+
+Default (no --checkpoint): lightweight server — live mic/line-in → WebSocket → WebGL shader only.
+
+With --checkpoint: full glyph generation console (legacy UI in full_app.html).
 
 Usage:
-    python -m easey_glyph --checkpoint training-runs/abstract-v2/final.pt
-    uv run python -m easey_glyph --checkpoint training-runs/abstract-v2/final.pt
+    uv run python -m easey_glyph
+    uv run python -m easey_glyph --checkpoint path/to/model.pt
 """
 
 import argparse
 import logging
+import socket
+import threading
 import webbrowser
+from pathlib import Path
 
-import torch
+
+def _maybe_open_browser(url: str, no_open: bool, delay_sec: float = 1.25) -> None:
+    """Open the UI after a short delay so uvicorn has bound the port (avoids empty first tab)."""
+    if no_open:
+        return
+
+    def _open() -> None:
+        import time
+
+        time.sleep(delay_sec)
+        webbrowser.open(url)
+
+    threading.Thread(target=_open, daemon=True).start()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="EASEy-GLYPH live control panel")
-    parser.add_argument("--checkpoint", type=str, required=True, help="Model checkpoint path")
-    parser.add_argument("--port", type=int, default=8420, help="Server port (default: 8420)")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
-    parser.add_argument("--device", type=str, default="auto", help="Device: auto, cuda, cpu")
-    parser.add_argument("--steps", type=int, default=8, help="Initial ODE steps for grid generation")
-    parser.add_argument("--solver", type=str, default="euler", choices=["euler", "heun", "midpoint"],
-                        help="ODE solver (default: euler). Heun/midpoint use 2 model evals per step.")
-    parser.add_argument("--schedule", type=str, default="uniform", choices=["uniform", "cosine", "poly"],
-                        help="Time step schedule (default: uniform). Cosine concentrates at boundaries.")
-    parser.add_argument("--cfg-scale", type=float, default=0.0,
-                        help="CFG guidance scale (default: 0 = off). Doubles compute per step.")
-    parser.add_argument("--cfg-audio", type=str, default="random", choices=["random", "live"],
-                        help="CFG audio source (default: random). Live uses current audio features.")
-    parser.add_argument("--preview-size", type=int, default=512, help="Preview resolution (default: 512)")
-    parser.add_argument("--superres", type=str, default=None,
-                        help="Super-resolution CNN checkpoint (32->256 upscale)")
-    parser.add_argument("--no-open", action="store_true", help="Don't auto-open browser")
-    parser.add_argument("--output-size", type=int, nargs=2, default=[1920, 1080],
-                        metavar=("W", "H"), help="Output resolution (default: 1920 1080)")
-    parser.add_argument("--target-fps", type=int, default=60,
-                        help="Render loop target FPS (default: 60)")
-    parser.add_argument("--ndi", action="store_true", help="Auto-start NDI sender")
-    parser.add_argument("--ndi-name", type=str, default="EASEy-GLYPH",
-                        help="NDI sender name (default: EASEy-GLYPH)")
-    parser.add_argument("--syphon", action="store_true", help="Auto-start Syphon server (macOS)")
-    parser.add_argument("--spout", action="store_true", help="Auto-start Spout sender (Windows)")
-    parser.add_argument("--record", type=str, default=None, metavar="DIR",
-                        help="Auto-start PNG recording to directory")
-    parser.add_argument("--midi", action="store_true", help="Enable MIDI controller input")
-    parser.add_argument("--midi-port", type=str, default=None,
-                        help="MIDI input port name (default: auto-select first)")
-    parser.add_argument("--pool-size", type=int, default=64,
-                        help="Grid pool size (default: 64)")
-    parser.add_argument("--debug-beat", action="store_true",
-                        help="Enable debug logging for beat detection")
-    parser.add_argument("--coreml-unet", type=str, default=None,
-                        help="CoreML FlowUNet .mlpackage path (macOS, replaces PyTorch)")
-    parser.add_argument("--coreml-superres", type=str, default=None,
-                        help="CoreML SuperRes .mlpackage path (macOS, replaces PyTorch)")
-    args = parser.parse_args()
+def _run_demo_only(args: argparse.Namespace) -> None:
+    """WebGL shader demo + audio features; no PyTorch model."""
+    from easey_glyph.server.audio_visual_app import app as demo_app
 
-    # Beat debug logging
-    if args.debug_beat:
-        logging.basicConfig(level=logging.WARNING, format="%(message)s")
-        logging.getLogger("easey_glyph.audio.beat").setLevel(logging.DEBUG)
+    import uvicorn
+
+    url = f"http://localhost:{args.port}"
+    hostname = socket.gethostname()
+    print("Audio_2_Visual — Emir Fenina")
+    print("  Demo server: live audio on this machine → shader (no checkpoint).")
+    print(f"  Open: {url}")
+    print(f"  Also: http://{hostname}.local:{args.port}\n")
+
+    _maybe_open_browser(url, args.no_open)
+
+    uvicorn.run(
+        demo_app,
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+        ws="wsproto",
+    )
+
+
+def _run_full_server(args: argparse.Namespace) -> None:
+    import torch
+
+    print("Audio_2_Visual — full console (glyph generation)")
+    print(f"  Device: {args.device}")
+    print(f"  Checkpoint: {args.checkpoint}")
 
     # Device selection
     if args.device == "auto":
@@ -71,41 +73,35 @@ def main():
     else:
         device = torch.device(args.device)
 
-    # Enable TF32 + cuDNN autotuner for faster GPU math
     if device.type == "cuda":
         torch.set_float32_matmul_precision("high")
         torch.backends.cudnn.benchmark = True
 
-    print(f"EASEy-GLYPH live server")
-    print(f"  Device: {device}")
-    print(f"  Checkpoint: {args.checkpoint}")
-
-    # Load model
     from easey_glyph.render.pipeline import load_model
+
     model, model_cfg = load_model(args.checkpoint, device)
 
-    # torch.compile for CUDA (significant speedup, ~30-60s one-time warmup)
     if device.type == "cuda":
         import warnings
-        # Inductor warns about online softmax at small attention sizes — harmless
+
         warnings.filterwarnings("ignore", message=".*Online softmax is disabled.*")
         print("Compiling FlowUNet with torch.compile (one-time warmup)...")
         model = torch.compile(model)
 
-    # Optionally load super-resolution model
     superres_model = None
     if args.superres:
         from easey_glyph.model.superres import load_superres
+
         superres_model = load_superres(args.superres, device)
         if device.type == "cuda":
             superres_model = superres_model.half()
             print("SuperRes: fp16 enabled")
 
-    # CoreML backends (macOS)
     coreml_model = None
     coreml_superres = None
     if args.coreml_unet or args.coreml_superres:
         from easey_glyph.model.coreml_backend import CoreMLFlowModel, CoreMLSuperRes
+
         if args.coreml_unet:
             coreml_model = CoreMLFlowModel(args.coreml_unet)
             print(f"CoreML FlowUNet: {args.coreml_unet}")
@@ -113,10 +109,19 @@ def main():
             coreml_superres = CoreMLSuperRes(args.coreml_superres)
             print(f"CoreML SuperRes: {args.coreml_superres}")
 
-    # Create server state
     from easey_glyph.server.state import ServerState
-    state = ServerState(model, model_cfg, device, steps=args.steps, preview_size=args.preview_size,
-                         pool_size=args.pool_size)
+
+    ck_name = Path(args.checkpoint).name
+
+    state = ServerState(
+        model,
+        model_cfg,
+        device,
+        steps=args.steps,
+        preview_size=args.preview_size,
+        pool_size=args.pool_size,
+        checkpoint_path=ck_name,
+    )
     state.grid_pool.update_solver(args.solver)
     state.grid_pool.update_schedule(args.schedule)
     state.grid_pool.update_cfg(cfg_scale=args.cfg_scale, cfg_audio=args.cfg_audio)
@@ -128,15 +133,14 @@ def main():
     if coreml_superres is not None:
         state.coreml_superres = coreml_superres
 
-    # Configure output
     state.target_fps = float(args.target_fps)
     state.output_size = tuple(args.output_size)
     state.output_base = max(args.output_size)
 
     state.start()
 
-    # Initialize requested output senders
     from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
+
     if args.ndi:
         if HAS_NDI:
             state.start_output_sender("ndi", args.ndi_name)
@@ -155,7 +159,6 @@ def main():
     if args.record:
         state.start_recording(args.record)
 
-    # Initialize MIDI
     if args.midi:
         state.start_midi(args.midi_port)
 
@@ -172,27 +175,136 @@ def main():
             senders.append("Recording")
         print(f"  Active outputs: {', '.join(senders)}")
 
-    # Wire up FastAPI app
-    from easey_glyph.server.app import app, set_state
+    from easey_glyph.server.app import app, set_shell_flags, set_state
+
+    models_dir = Path(args.models_dir).resolve() if args.models_dir else Path("models").resolve()
+    set_shell_flags(args.audio_visual, models_dir if models_dir.is_dir() else None)
     set_state(state)
 
-    import socket
     url = f"http://localhost:{args.port}"
     hostname = socket.gethostname()
     print(f"\n  Open: {url}")
-    print(f"  Shader demo (fullscreen WebGL, auto live audio): {url}/shader-demo")
+    if args.audio_visual:
+        print("  UI: minimal Audio_2_Visual at / (glyph preview + model remix)")
+        print(f"  Full console: {url}/full")
+    else:
+        print(f"  Shader-only shell: {url}/shader-demo")
     print(f"  Mobile: http://{hostname}.local:{args.port}\n")
 
-    if not args.no_open:
-        webbrowser.open(url)
+    _maybe_open_browser(url, args.no_open)
 
-    # Run uvicorn
     import uvicorn
+
     try:
-        uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
-                    ws="wsproto")
+        uvicorn.run(
+            app,
+            host=args.host,
+            port=args.port,
+            log_level="warning",
+            ws="wsproto",
+        )
     finally:
         state.stop()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Audio_2_Visual — Emir Fenina (demo by default; add --checkpoint for full UI)"
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default=None,
+        help="Model checkpoint for full glyph console (omit for shader-only demo server)",
+    )
+    parser.add_argument(
+        "--audio-visual",
+        action="store_true",
+        help="Serve minimal Audio_2_Visual UI at / (requires --checkpoint); use /full for full console",
+    )
+    parser.add_argument(
+        "--models-dir",
+        type=str,
+        default=None,
+        help="Folder scanned for realtime checkpoints (default: ./models next to CWD)",
+    )
+    parser.add_argument("--port", type=int, default=8420, help="Server port (default: 8420)")
+    parser.add_argument(
+        "--host", type=str, default="0.0.0.0", help="Bind address (default: 0.0.0.0)"
+    )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="auto",
+        help="Device for full server: auto, cuda, cpu (ignored for demo-only)",
+    )
+    parser.add_argument("--steps", type=int, default=8, help="Initial ODE steps")
+    parser.add_argument(
+        "--solver",
+        type=str,
+        default="euler",
+        choices=["euler", "heun", "midpoint"],
+        help="ODE solver",
+    )
+    parser.add_argument(
+        "--schedule",
+        type=str,
+        default="uniform",
+        choices=["uniform", "cosine", "poly"],
+        help="Time step schedule",
+    )
+    parser.add_argument(
+        "--cfg-scale",
+        type=float,
+        default=2.0,
+        help="Classifier-free guidance scale (0=off). Default 2 enables audio-conditioned "
+        "generation + mood bridge (spectral centroid / RMS reshape CFG tensor). Use 0 for fastest unconditional pool.",
+    )
+    parser.add_argument(
+        "--cfg-audio",
+        type=str,
+        default="live",
+        choices=["random", "live"],
+        help="CFG conditioning: live mic features (default, ties AI to music) or random.",
+    )
+    parser.add_argument("--preview-size", type=int, default=512, help="Preview resolution")
+    parser.add_argument("--superres", type=str, default=None, help="Super-resolution checkpoint")
+    parser.add_argument("--no-open", action="store_true", help="Do not open a browser tab")
+    parser.add_argument(
+        "--output-size",
+        type=int,
+        nargs=2,
+        default=[1920, 1080],
+        metavar=("W", "H"),
+        help="Output resolution",
+    )
+    parser.add_argument("--target-fps", type=int, default=60, help="Render target FPS")
+    parser.add_argument("--ndi", action="store_true", help="Auto-start NDI sender")
+    parser.add_argument(
+        "--ndi-name",
+        type=str,
+        default="Audio_2_Visual",
+        help="NDI sender display name",
+    )
+    parser.add_argument("--syphon", action="store_true", help="Auto-start Syphon (macOS)")
+    parser.add_argument("--spout", action="store_true", help="Auto-start Spout (Windows)")
+    parser.add_argument("--record", type=str, default=None, metavar="DIR", help="PNG recording dir")
+    parser.add_argument("--midi", action="store_true", help="Enable MIDI input")
+    parser.add_argument("--midi-port", type=str, default=None, help="MIDI port name")
+    parser.add_argument("--pool-size", type=int, default=64, help="Grid pool size")
+    parser.add_argument("--debug-beat", action="store_true", help="Verbose beat detection logs")
+    parser.add_argument("--coreml-unet", type=str, default=None, help="CoreML FlowUNet path")
+    parser.add_argument("--coreml-superres", type=str, default=None, help="CoreML SuperRes path")
+    args = parser.parse_args()
+
+    if args.debug_beat:
+        logging.basicConfig(level=logging.WARNING, format="%(message)s")
+        logging.getLogger("easey_glyph.audio.beat").setLevel(logging.DEBUG)
+
+    if args.checkpoint is None:
+        _run_demo_only(args)
+    else:
+        _run_full_server(args)
 
 
 if __name__ == "__main__":

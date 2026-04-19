@@ -50,7 +50,8 @@ class AudioFrame:
     bpm: float = 120.0
     is_beat: bool = False
 
-    # Timbre
+    # Timbre (spectral_centroid / rms are also inputs to the server-side
+    # mood bridge: timbre & energy steer CFG conditioning — see server.app._apply_mood_bridge)
     spectral_centroid: float = 0.0
     spectral_flux: float = 0.0
     spectral_flatness: float = 0.0
