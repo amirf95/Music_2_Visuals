@@ -1803,6 +1803,116 @@ body.show-help [data-tip]::after {
 .ws-dot.connected { background: var(--accent); }
 .ws-dot.disconnected { background: var(--ws-disconnected); }
 
+/* ─── Now Playing Card ─── */
+
+.spotify-connect-btn {
+  display: inline-block;
+  padding: 6px 16px;
+  background: #1db954;
+  color: #000;
+  border-radius: 20px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 0.15s;
+}
+
+.spotify-connect-btn:hover {
+  opacity: 0.85;
+}
+
+.nowplaying-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.nowplaying-art {
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.nowplaying-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.nowplaying-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nowplaying-artist {
+  font-size: 11px;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.nowplaying-album {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.nowplaying-idle {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-style: italic;
+  margin-bottom: 8px;
+}
+
+.lyrics-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lyrics-text {
+  font-size: 11px;
+  color: var(--text);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  scrollbar-width: thin;
+}
+
+.lyrics-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lyrics-status {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.lyrics-status.generating {
+  color: var(--accent);
+}
+
 /* ─── Drop overlay ─── */
 
 .drop-overlay {
