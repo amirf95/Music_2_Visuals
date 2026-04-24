@@ -329,6 +329,10 @@
             handleSenderResult(parsed);
           } else if (parsed.type === "midi_ports") {
             handleMidiPorts(parsed);
+          } else if (parsed.type === "spotify_track") {
+            handleSpotifyTrack(parsed);
+          } else if (parsed.type === "lyrics") {
+            handleLyrics(parsed);
           } else if (parsed.bpm !== undefined) {
             // Dismiss loading overlay once pool has generated grids
             if (!firstFrameReceived && parsed.pool_ready) {
@@ -3603,5 +3607,86 @@
   });
   initSortable();
   initDemo();
+  initSpotifyCard();
   connect();
+
+  // ─── Spotify Now Playing ─────────────────────────────────────────
+
+  var _spotifyConnected = false;
+  var _spotifyCurrentTrack = null;
+
+  function handleSpotifyTrack(msg) {
+    var elDisconnected = document.getElementById("nowplaying-disconnected");
+    var elTrack = document.getElementById("nowplaying-track");
+    var elIdle = document.getElementById("nowplaying-idle");
+    var elBadge = document.getElementById("badge-nowplaying");
+
+    if (!msg.track) {
+      // Authenticated but nothing playing
+      _spotifyConnected = true;
+      if (elDisconnected) elDisconnected.classList.add("hidden");
+      if (elTrack) elTrack.classList.add("hidden");
+      if (elIdle) elIdle.classList.remove("hidden");
+      if (elBadge) elBadge.textContent = "Paused";
+      return;
+    }
+
+    _spotifyConnected = true;
+    _spotifyCurrentTrack = msg;
+
+    if (elDisconnected) elDisconnected.classList.add("hidden");
+    if (elIdle) elIdle.classList.add("hidden");
+    if (elTrack) elTrack.classList.remove("hidden");
+
+    var elTitle = document.getElementById("nowplaying-title");
+    var elArtist = document.getElementById("nowplaying-artist");
+    var elAlbum = document.getElementById("nowplaying-album");
+    var elArt = document.getElementById("nowplaying-art");
+
+    if (elTitle) elTitle.textContent = msg.track || "—";
+    if (elArtist) elArtist.textContent = msg.artist || "";
+    if (elAlbum) elAlbum.textContent = msg.album || "";
+    if (elArt && msg.album_art) {
+      elArt.src = msg.album_art;
+      elArt.style.display = "block";
+    }
+    if (elBadge) elBadge.textContent = (msg.track || "").slice(0, 28) || "Playing";
+  }
+
+  function handleLyrics(msg) {
+    var elText = document.getElementById("lyrics-text");
+    var elStatus = document.getElementById("lyrics-status");
+    if (elText) elText.textContent = msg.text || "—";
+    if (elStatus) {
+      elStatus.textContent = "";
+      elStatus.classList.remove("generating");
+    }
+  }
+
+  function initSpotifyCard() {
+    var btn = document.getElementById("btn-gen-lyrics");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var track = _spotifyCurrentTrack;
+      if (!track || !track.track) {
+        alert("No track playing — connect Spotify first.");
+        return;
+      }
+      var elStatus = document.getElementById("lyrics-status");
+      var elText = document.getElementById("lyrics-text");
+      if (elStatus) { elStatus.textContent = "Generating…"; elStatus.classList.add("generating"); }
+      if (elText) elText.textContent = "—";
+      fetch("/api/lyrics/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ track: track.track, artist: track.artist }),
+      }).then(function (r) { return r.json(); }).then(function (data) {
+        if (elText) elText.textContent = data.text || "—";
+        if (elStatus) { elStatus.textContent = ""; elStatus.classList.remove("generating"); }
+      }).catch(function () {
+        if (elStatus) { elStatus.textContent = "Error"; elStatus.classList.remove("generating"); }
+      });
+    });
+  }
+
 })();

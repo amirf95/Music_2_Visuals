@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import os
 import random
 import shutil
 import threading
@@ -10,8 +11,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image
 
 from easey_glyph.audio.features import analyze_file
@@ -32,6 +33,7 @@ from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
 from easey_glyph.midi.input import MIDIInput
 from easey_glyph.midi.mapping import MIDIMapping
 from easey_glyph.server.state import AudioMapping, PresetSnapshot, ServerState
+from easey_glyph.spotify.client import SpotifyClient
 
 import numpy as np
 import torch
@@ -75,6 +77,13 @@ _camera_result_grid = None
 _camera_prev_grid = None
 _camera_swap_time = 0.0
 _CAMERA_CROSSFADE = 0.3  # seconds
+
+# ---------------------------------------------------------------------------
+# Spotify Now Playing + NLP Lyrics
+# ---------------------------------------------------------------------------
+_spotify_client: SpotifyClient | None = None
+_spotify_current_track: dict | None = None
+_spotify_last_track_id: str = ""
 
 
 def _clear_camera_state():
@@ -192,6 +201,7 @@ async def _on_startup():
     global _frame_cond
     _frame_cond = asyncio.Condition()
     asyncio.create_task(_shared_render_loop())
+    asyncio.create_task(_spotify_poll_loop())
 
 
 # ---------------------------------------------------------------------------
@@ -310,6 +320,18 @@ async def _broadcast_sync(update: dict, exclude: WebSocket | None = None):
             pass  # Drop for slow consumers — they'll get next update
 
 
+async def _broadcast_raw(msg: dict):
+    """Broadcast a raw JSON message to ALL connected clients."""
+    text = json.dumps(msg)
+    async with _connections_lock:
+        targets = list(_connections.values())
+    for q in targets:
+        try:
+            q.put_nowait(text)
+        except asyncio.QueueFull:
+            pass
+
+
 # ---------------------------------------------------------------------------
 # HTTP routes
 # ---------------------------------------------------------------------------
@@ -411,6 +433,105 @@ async def upload_img2img(file: UploadFile):
     state.set_source_mode("image")
 
     return {"status": "ok", "width": 256, "height": 256}
+
+
+# ---------------------------------------------------------------------------
+# Spotify Now Playing
+# ---------------------------------------------------------------------------
+
+@app.get("/api/spotify/auth")
+async def spotify_auth():
+    if _spotify_client is None:
+        return HTMLResponse("Spotify not initialized", status_code=503)
+    return RedirectResponse(_spotify_client.get_auth_url())
+
+
+@app.get("/api/spotify/callback")
+async def spotify_callback(code: str = "", error: str = ""):
+    if error:
+        return HTMLResponse(f"<p>Spotify auth error: {error}</p>", status_code=400)
+    if not code or _spotify_client is None:
+        return HTMLResponse("<p>Missing code</p>", status_code=400)
+    loop = asyncio.get_event_loop()
+    ok = await loop.run_in_executor(None, lambda: _spotify_client.handle_callback(code))
+    if ok:
+        return HTMLResponse(
+            "<html><body style='font-family:monospace;background:#1a1a1a;color:#e0e0e0;"
+            "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
+            "<p>Spotify connected! You can close this window.</p>"
+            "<script>setTimeout(()=>window.close(),1500)</script></body></html>"
+        )
+    return HTMLResponse("<p>Failed to connect Spotify</p>", status_code=500)
+
+
+@app.get("/api/spotify/current")
+async def spotify_current():
+    return _spotify_current_track or {}
+
+
+@app.post("/api/lyrics/generate")
+async def lyrics_generate(request: Request):
+    data = await request.json()
+    track = str(data.get("track", ""))
+    artist = str(data.get("artist", ""))
+    if not track:
+        return {"error": "track required"}
+    text = await _generate_lyrics(track, artist)
+    if text:
+        await _broadcast_raw({"type": "lyrics", "track": track, "artist": artist, "text": text})
+    return {"text": text}
+
+
+async def _spotify_poll_loop():
+    global _spotify_client, _spotify_current_track, _spotify_last_track_id
+    _spotify_client = SpotifyClient()
+    while True:
+        await asyncio.sleep(5)
+        if not _spotify_client.is_authenticated:
+            continue
+        loop = asyncio.get_event_loop()
+        track = await loop.run_in_executor(None, _spotify_client.get_current_track)
+        _spotify_current_track = track
+        await _broadcast_raw({"type": "spotify_track", **(track if track else {"track": None})})
+        if track and track.get("track_id") and track["track_id"] != _spotify_last_track_id:
+            _spotify_last_track_id = track["track_id"]
+            asyncio.create_task(_auto_lyrics(track["track"], track["artist"]))
+
+
+async def _auto_lyrics(track: str, artist: str):
+    text = await _generate_lyrics(track, artist)
+    if text:
+        await _broadcast_raw({"type": "lyrics", "track": track, "artist": artist, "text": text})
+
+
+def _call_openai_lyrics(api_key: str, track: str, artist: str) -> str:
+    try:
+        import openai
+        client = openai.OpenAI(api_key=api_key)
+        resp = client.chat.completions.create(
+            model="gpt-4o-mini",
+            max_tokens=600,
+            messages=[{
+                "role": "user",
+                "content": (
+                    f"Write original song lyrics inspired by '{track}' by {artist}. "
+                    "Keep them poetic, evocative, 2-3 verses. "
+                    "Return just the lyrics — no intro text or commentary."
+                ),
+            }],
+        )
+        return resp.choices[0].message.content or ""
+    except Exception as e:
+        print(f"Lyrics generation error: {e}")
+        return ""
+
+
+async def _generate_lyrics(track: str, artist: str) -> str:
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    if not api_key:
+        return ""
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, lambda: _call_openai_lyrics(api_key, track, artist))
 
 
 # ---------------------------------------------------------------------------

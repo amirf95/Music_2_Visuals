@@ -46,7 +46,46 @@
         <button class="preview-toggle" id="preview-toggle" title="Expand/collapse preview">&#9660;</button>
       </div>
 
-      <!-- 2. Performance -->
+      <!-- 2. Now Playing -->
+      <div class="card card--nowplaying" data-card="nowplaying">
+        <div class="card-header">
+          <h2>Now Playing</h2>
+          <span class="card-badge" id="badge-nowplaying">Not connected</span>
+          <span class="card-chevron">&#9650;</span>
+        </div>
+        <div class="card-body">
+          <div id="nowplaying-disconnected">
+            <a href="/api/spotify/auth" id="spotify-connect-btn" class="spotify-connect-btn"
+               target="_blank" rel="noopener" title="Connect your Spotify account">
+              Connect Spotify
+            </a>
+            <p class="help-text" style="display:block;margin-top:8px;">
+              Opens Spotify login in a new tab. Close it after authorising.
+            </p>
+          </div>
+          <div id="nowplaying-track" class="nowplaying-track hidden">
+            <img id="nowplaying-art" class="nowplaying-art" src="" alt="Album art">
+            <div class="nowplaying-info">
+              <div class="nowplaying-title" id="nowplaying-title">—</div>
+              <div class="nowplaying-artist" id="nowplaying-artist"></div>
+              <div class="nowplaying-album" id="nowplaying-album"></div>
+            </div>
+          </div>
+          <div class="nowplaying-idle hidden" id="nowplaying-idle">Nothing playing</div>
+
+          <!-- Lyrics section -->
+          <div class="sub-section-label">Lyrics</div>
+          <div id="lyrics-container" class="lyrics-container">
+            <div id="lyrics-text" class="lyrics-text">—</div>
+            <div class="lyrics-actions">
+              <button id="btn-gen-lyrics" class="small-btn" title="Generate lyrics with AI">Generate</button>
+              <span id="lyrics-status" class="lyrics-status"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Performance -->
       <div class="card card--performance" data-card="performance">
         <div class="card-header">
           <h2>Performance</h2>
