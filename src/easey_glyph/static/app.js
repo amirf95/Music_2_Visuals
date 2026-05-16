@@ -347,6 +347,8 @@
             handleMidiPorts(parsed);
           } else if (parsed.type === "spotify_track") {
             handleSpotifyTrack(parsed);
+          } else if (parsed.type === "lyrics_synced") {
+            handleLyricsSynced(parsed);
           } else if (parsed.type === "lyrics") {
             handleLyrics(parsed);
           } else if (parsed.bpm !== undefined) {
@@ -3769,6 +3771,49 @@
   var _spotifyConnected = false;
   var _spotifyCurrentTrack = null;
 
+  // ─── Synced lyrics state ──────────────────────────────────────────
+  var _lrcLines   = [];   // [{time_ms, text}] sorted ascending
+  var _lrcPlain   = "";   // plain text fallback
+  var _lrcHasSync = false;
+  var _progressMs = 0;    // last known playback position
+  var _progressAt = 0;    // Date.now() when _progressMs was recorded
+  var _lrcLastIdx = -1;   // last line index shown (for change detection)
+
+  function _lrcCurrentMs() {
+    return _progressMs + (Date.now() - _progressAt);
+  }
+
+  function _lrcLineAt(nowMs) {
+    // Binary search for last line with time_ms <= nowMs
+    var lo = 0, hi = _lrcLines.length - 1, idx = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (_lrcLines[mid].time_ms <= nowMs) { idx = mid; lo = mid + 1; }
+      else { hi = mid - 1; }
+    }
+    return idx;
+  }
+
+  // 100 ms ticker — advances the highlighted lyric line
+  setInterval(function () {
+    if (!_lrcHasSync || !_lrcLines.length) return;
+    var nowMs = _lrcCurrentMs();
+    var idx = _lrcLineAt(nowMs);
+    if (idx === _lrcLastIdx) return;
+    _lrcLastIdx = idx;
+
+    var prev    = idx > 0            ? _lrcLines[idx - 1].text : "";
+    var current = idx >= 0           ? _lrcLines[idx].text     : "";
+    var next    = idx < _lrcLines.length - 1 ? _lrcLines[idx + 1].text : "";
+
+    var elPrev = document.getElementById("lyrics-prev-line");
+    var elCur  = document.getElementById("lyrics-current-line");
+    var elNext = document.getElementById("lyrics-next-line");
+    if (elPrev) elPrev.textContent = prev;
+    if (elCur)  elCur.textContent  = current || "♪";
+    if (elNext) elNext.textContent = next;
+  }, 100);
+
   function handleSpotifyTrack(msg) {
     var elDisconnected = document.getElementById("nowplaying-disconnected");
     var elTrack = document.getElementById("nowplaying-track");
@@ -3787,6 +3832,13 @@
 
     _spotifyConnected = true;
     _spotifyCurrentTrack = msg;
+
+    // Sync playback position — compensate for network latency if server_ts present
+    if (msg.progress_ms !== undefined) {
+      var latency = msg.server_ts ? Math.max(0, Date.now() - msg.server_ts) : 0;
+      _progressMs = (msg.progress_ms || 0) + latency;
+      _progressAt = Date.now();
+    }
 
     if (elDisconnected) elDisconnected.classList.add("hidden");
     if (elIdle) elIdle.classList.add("hidden");
@@ -3807,17 +3859,68 @@
     if (elBadge) elBadge.textContent = (msg.track || "").slice(0, 28) || "Playing";
   }
 
-  function handleLyrics(msg) {
-    var elText = document.getElementById("lyrics-text");
-    var elStatus = document.getElementById("lyrics-status");
-    if (elText) elText.textContent = msg.text || "—";
-    if (elStatus) {
-      elStatus.textContent = "";
-      elStatus.classList.remove("generating");
+  function handleLyricsSynced(msg) {
+    _lrcLines   = (msg.lines || []).slice().sort(function(a,b){return a.time_ms-b.time_ms;});
+    _lrcPlain   = msg.plain || "";
+    _lrcHasSync = !!msg.has_sync;
+    _lrcLastIdx = -1;
+
+    var elSynced  = document.getElementById("lyrics-synced");
+    var elPlain   = document.getElementById("lyrics-plain");
+    var elLoading = document.getElementById("lyrics-loading");
+    var elStatus  = document.getElementById("lyrics-status");
+
+    if (elLoading) elLoading.style.display = "none";
+    if (elStatus)  { elStatus.textContent = ""; elStatus.classList.remove("generating"); }
+
+    if (_lrcHasSync && _lrcLines.length) {
+      if (elSynced) elSynced.classList.remove("hidden");
+      if (elPlain)  elPlain.classList.add("hidden");
+      // Seed the display immediately
+      var elCur = document.getElementById("lyrics-current-line");
+      if (elCur) elCur.textContent = "♪";
+      var elPrev = document.getElementById("lyrics-prev-line");
+      var elNext = document.getElementById("lyrics-next-line");
+      if (elPrev) elPrev.textContent = "";
+      if (elNext) elNext.textContent = "";
+    } else if (_lrcPlain) {
+      if (elSynced) elSynced.classList.add("hidden");
+      if (elPlain)  {
+        elPlain.classList.remove("hidden");
+        elPlain.textContent = _lrcPlain;
+      }
+    } else {
+      if (elSynced) elSynced.classList.add("hidden");
+      if (elPlain)  { elPlain.classList.remove("hidden"); elPlain.textContent = "Lyrics not found"; }
     }
   }
 
+  // Legacy handler kept for any stale "lyrics" type messages
+  function handleLyrics(msg) {
+    handleLyricsSynced({ lines: [], plain: msg.text || "", has_sync: false });
+  }
+
   function initSpotifyCard() {
+    // Connect button: open auth in a popup created via window.open() so the
+    // callback page's window.close() is actually allowed by the browser.
+    var connectBtn = document.getElementById("spotify-connect-btn");
+    if (connectBtn) {
+      connectBtn.addEventListener("click", function () {
+        var w = 480, h = 720;
+        var left = (window.screen.width - w) / 2;
+        var top = (window.screen.height - h) / 2;
+        var features =
+          "popup=yes,width=" + w + ",height=" + h +
+          ",left=" + left + ",top=" + top +
+          ",noopener=no,noreferrer=no";
+        var popup = window.open("/api/spotify/auth", "spotify_auth", features);
+        if (!popup) {
+          alert("Popup blocked. Please allow popups for this site, then try again.");
+        }
+      });
+    }
+
+    // "Retry" button — re-fetches lyrics for the current track
     var btn = document.getElementById("btn-gen-lyrics");
     if (!btn) return;
     btn.addEventListener("click", function () {
@@ -3827,16 +3930,15 @@
         return;
       }
       var elStatus = document.getElementById("lyrics-status");
-      var elText = document.getElementById("lyrics-text");
-      if (elStatus) { elStatus.textContent = "Generating…"; elStatus.classList.add("generating"); }
-      if (elText) elText.textContent = "—";
+      if (elStatus) { elStatus.textContent = "Searching…"; elStatus.classList.add("generating"); }
       fetch("/api/lyrics/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ track: track.track, artist: track.artist }),
-      }).then(function (r) { return r.json(); }).then(function (data) {
-        if (elText) elText.textContent = data.text || "—";
-        if (elStatus) { elStatus.textContent = ""; elStatus.classList.remove("generating"); }
+        body: JSON.stringify({
+          track: track.track, artist: track.artist,
+          album: track.album || "", duration_ms: track.duration_ms || 0,
+          track_id: track.track_id || "",
+        }),
       }).catch(function () {
         if (elStatus) { elStatus.textContent = "Error"; elStatus.classList.remove("generating"); }
       });

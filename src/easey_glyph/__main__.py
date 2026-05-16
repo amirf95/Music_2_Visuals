@@ -17,6 +17,33 @@ import webbrowser
 from pathlib import Path
 
 
+def _get_lan_ip() -> str:
+    """Return the machine's LAN IP (the one reachable from the hotspot)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return socket.gethostbyname(socket.gethostname())
+
+
+def _print_jam_banner(port: int) -> None:
+    """Print the /join URL so devices on the same hotspot know where to connect."""
+    ip = _get_lan_ip()
+    join_url = f"http://{ip}:{port}/join"
+    jam_url  = f"http://{ip}:{port}/jam"
+    bar = "─" * 48
+    print(f"\n  ┌{bar}┐")
+    print(f"  │{'  JAM SESSION — share with devices on this network':^48}│")
+    print(f"  │{'':48}│")
+    print(f"  │  Join page (QR code):  {join_url:<24}│")
+    print(f"  │  Direct audience URL:  {jam_url:<24}│")
+    print(f"  │{'':48}│")
+    print(f"  └{bar}┘\n")
+
+
 def _maybe_open_browser(url: str, no_open: bool, delay_sec: float = 1.25) -> None:
     """Open the UI after a short delay so uvicorn has bound the port (avoids empty first tab)."""
     if no_open:
@@ -31,19 +58,34 @@ def _maybe_open_browser(url: str, no_open: bool, delay_sec: float = 1.25) -> Non
     threading.Thread(target=_open, daemon=True).start()
 
 
+def _ssl_kwargs(args: argparse.Namespace) -> dict:
+    """Return SSL kwargs for uvicorn if --ssl was requested."""
+    if not getattr(args, "ssl", False):
+        return {}
+    certs = Path(__file__).parent.parent.parent / "certs"
+    key = certs / "localhost.key"
+    crt = certs / "localhost.crt"
+    if not key.exists() or not crt.exists():
+        print("ERROR: SSL certs not found. Run first:  python scripts/gen_certs.py")
+        raise SystemExit(1)
+    return {"ssl_keyfile": str(key), "ssl_certfile": str(crt)}
+
+
 def _run_demo_only(args: argparse.Namespace) -> None:
     """WebGL shader demo + audio features; no PyTorch model."""
     from easey_glyph.server.audio_visual_app import app as demo_app
 
     import uvicorn
 
-    url = f"http://localhost:{args.port}"
+    scheme = "https" if getattr(args, "ssl", False) else "http"
+    url = f"{scheme}://localhost:{args.port}"
     hostname = socket.gethostname()
     print("Audio_2_Visual — Emir Fenina")
     print("  Demo server: live audio on this machine → shader (no checkpoint).")
     print(f"  Open: {url}")
-    print(f"  Also: http://{hostname}.local:{args.port}\n")
+    print(f"  Also: {scheme}://{hostname}.local:{args.port}\n")
 
+    _print_jam_banner(args.port)
     _maybe_open_browser(url, args.no_open)
 
     uvicorn.run(
@@ -52,6 +94,7 @@ def _run_demo_only(args: argparse.Namespace) -> None:
         port=args.port,
         log_level="warning",
         ws="wsproto",
+        **_ssl_kwargs(args),
     )
 
 
@@ -181,7 +224,8 @@ def _run_full_server(args: argparse.Namespace) -> None:
     set_shell_flags(args.audio_visual, models_dir if models_dir.is_dir() else None)
     set_state(state)
 
-    url = f"http://localhost:{args.port}"
+    scheme = "https" if getattr(args, "ssl", False) else "http"
+    url = f"{scheme}://localhost:{args.port}"
     hostname = socket.gethostname()
     print(f"\n  Open: {url}")
     if args.audio_visual:
@@ -189,8 +233,9 @@ def _run_full_server(args: argparse.Namespace) -> None:
         print(f"  Full console: {url}/full")
     else:
         print(f"  Shader-only shell: {url}/shader-demo")
-    print(f"  Mobile: http://{hostname}.local:{args.port}\n")
+    print(f"  Mobile: {scheme}://{hostname}.local:{args.port}\n")
 
+    _print_jam_banner(args.port)
     _maybe_open_browser(url, args.no_open)
 
     import uvicorn
@@ -202,6 +247,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
             port=args.port,
             log_level="warning",
             ws="wsproto",
+            **_ssl_kwargs(args),
         )
     finally:
         state.stop()
@@ -295,6 +341,11 @@ def main() -> None:
     parser.add_argument("--debug-beat", action="store_true", help="Verbose beat detection logs")
     parser.add_argument("--coreml-unet", type=str, default=None, help="CoreML FlowUNet path")
     parser.add_argument("--coreml-superres", type=str, default=None, help="CoreML SuperRes path")
+    parser.add_argument(
+        "--ssl",
+        action="store_true",
+        help="Serve over HTTPS using certs/localhost.crt + certs/localhost.key (run scripts/gen_certs.py first)",
+    )
     args = parser.parse_args()
 
     if args.debug_beat:

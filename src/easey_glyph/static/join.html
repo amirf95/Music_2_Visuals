@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Join Session · EASEy-GLYPH</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 20%, #0d1720 0%, #030507 55%, #000 100%);
+      color: #e9f9ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .join-wrap {
+      width: min(760px, 100%);
+      border: 1px solid rgba(0, 255, 255, 0.22);
+      background: rgba(0, 8, 12, 0.78);
+      border-radius: 14px;
+      padding: 24px;
+      backdrop-filter: blur(3px);
+    }
+    h1 {
+      font-size: 14px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(172, 248, 255, 0.9);
+      margin-bottom: 10px;
+    }
+    .lead {
+      font-size: 13px;
+      line-height: 1.5;
+      color: rgba(221, 246, 255, 0.84);
+      margin-bottom: 18px;
+    }
+    .qr-zone {
+      display: grid;
+      justify-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    #qr-img {
+      width: min(76vw, 360px);
+      height: min(76vw, 360px);
+      max-width: 360px;
+      max-height: 360px;
+      min-width: 220px;
+      min-height: 220px;
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px;
+      image-rendering: pixelated;
+      display: block;
+    }
+    #qr-fallback {
+      display: none;
+      color: #7ff6ff;
+      font-size: 12px;
+      line-height: 1.45;
+      word-break: break-all;
+      max-width: 100%;
+    }
+    #qr-caption {
+      font-size: 12px;
+      color: rgba(189, 243, 255, 0.72);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .url {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 12px;
+      color: #9bf7ff;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: clamp(12px, 2.6vw, 16px);
+      word-break: break-all;
+      margin-bottom: 14px;
+    }
+    .notes {
+      font-size: 12px;
+      line-height: 1.55;
+      color: rgba(210, 240, 250, 0.75);
+      display: grid;
+      gap: 6px;
+    }
+    .notes code { color: #95f5ff; }
+
+    /* ── nav pill ── */
+    .site-nav{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:rgba(10,10,14,.88);border:1px solid rgba(255,255,255,.11);border-radius:50px;padding:5px 8px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9999;box-shadow:0 4px 24px rgba(0,0,0,.55)}
+    .snav-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 14px;border-radius:40px;color:rgba(255,255,255,.45);text-decoration:none;font-size:9px;letter-spacing:.09em;text-transform:uppercase;font-family:ui-monospace,monospace;transition:background .15s,color .15s;white-space:nowrap}
+    .snav-item:hover{background:rgba(255,255,255,.08);color:rgba(255,255,255,.9)}
+    .snav-item[aria-current="page"]{background:rgba(68,136,255,.18);color:#4d93ff}
+  </style>
+</head>
+<body>
+  <main class="join-wrap">
+    <h1>EASEy-GLYPH Live Join</h1>
+    <p class="lead">Scan this QR code from another device on the same network to open the live visual jam stream.</p>
+
+    <section class="qr-zone" aria-label="Join QR code">
+      <img id="qr-img" src="__QR_DATA_URL__" alt="QR code linking to the jam page">
+      <div id="qr-fallback">__JAM_URL__</div>
+      <div id="qr-caption">Scan to join</div>
+    </section>
+
+    <div class="url">__JAM_URL__</div>
+
+    <section class="notes">
+      <p><strong>What you are seeing:</strong> the audience page receives real-time audio features over WebSocket and drives a WebGL shader in sync.</p>
+      <p><strong>Main features:</strong> live beat/reactive motion, reconnect-safe streaming, and mobile browser viewing without app install.</p>
+      <p><strong>Tip:</strong> use <code>http://</code> on local IP addresses (not HTTPS) unless you configured TLS certificates.</p>
+    </section>
+  </main>
+
+  <!-- ── Site navigation pill ── -->
+  <nav class="site-nav" aria-label="Site navigation">
+    <a href="/" class="snav-item" title="Demo — live shader">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5,3 19,12 5,21"/></svg>
+      <span>Demo</span>
+    </a>
+    <a href="/full" class="snav-item" title="Full Console">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span>Console</span>
+    </a>
+    <a href="/jam" class="snav-item" title="Jam — share QR code">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM17 17h3v3h-3zM14 20h3"/></svg>
+      <span>Jam</span>
+    </a>
+    <a href="/join" class="snav-item" aria-current="page" title="Join — QR code page">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0-3-3.87"/></svg>
+      <span>Join</span>
+    </a>
+  </nav>
+
+  <script>
+    (function () {
+      var qrImg = document.getElementById("qr-img");
+      var qrFallback = document.getElementById("qr-fallback");
+      var jamUrlNode = document.querySelector(".url");
+      var jamUrl = jamUrlNode ? jamUrlNode.textContent.trim() : "";
+
+      function showTextFallback() {
+        qrImg.style.display = "none";
+        qrFallback.style.display = "block";
+      }
+
+      function tryRemoteQrFallback() {
+        if (!jamUrl) {
+          showTextFallback();
+          return;
+        }
+        var providers = [
+          "https://api.qrserver.com/v1/create-qr-code/?size=512x512&ecc=M&data=" + encodeURIComponent(jamUrl),
+          "https://quickchart.io/qr?size=512&ecLevel=M&text=" + encodeURIComponent(jamUrl)
+        ];
+        var idx = 0;
+        function nextProvider() {
+          if (idx >= providers.length) {
+            showTextFallback();
+            return;
+          }
+          qrImg.onerror = function () {
+            idx += 1;
+            nextProvider();
+          };
+          qrImg.src = providers[idx];
+          qrImg.style.display = "block";
+          qrFallback.style.display = "none";
+        }
+        nextProvider();
+      }
+
+      if (!qrImg.src || qrImg.src.indexOf("data:") !== 0) {
+        tryRemoteQrFallback();
+      } else {
+        qrImg.onerror = function () { tryRemoteQrFallback(); };
+      }
+    })();
+  </script>
+</body>
+</html>

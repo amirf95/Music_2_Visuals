@@ -6,6 +6,7 @@ import json
 import os
 import random
 import shutil
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -118,6 +119,7 @@ _CAMERA_CROSSFADE = 0.3  # seconds
 _spotify_client: SpotifyClient | None = None
 _spotify_current_track: dict | None = None
 _spotify_last_track_id: str = ""
+_last_lyrics_msg: dict | None = None   # cached so new clients get lyrics on connect
 
 
 def _clear_camera_state():
@@ -244,8 +246,12 @@ def set_shell_flags(audio_visual: bool, models_dir: Path | None) -> None:
 
 @app.on_event("startup")
 async def _on_startup():
-    global _frame_cond
+    global _frame_cond, _spotify_client
     _frame_cond = asyncio.Condition()
+    # Instantiate Spotify client up-front so /api/spotify/auth never 503s
+    # in the brief window before the poll loop's first iteration.
+    if _spotify_client is None:
+        _spotify_client = SpotifyClient()
     asyncio.create_task(_shared_render_loop())
     asyncio.create_task(_spotify_poll_loop())
 
@@ -450,6 +456,82 @@ async def shader_demo_page():
     )
 
 
+def _jam_qr_data_url(jam_url: str) -> str:
+    """Return base64 PNG data URL for a QR code pointing at jam_url, or '' on failure."""
+    import base64
+    try:
+        import qrcode
+        qr = qrcode.QRCode(
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=6, border=2,
+        )
+        qr.add_data(jam_url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="white", back_color="black")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return ""
+
+
+def _detect_lan_ip() -> str | None:
+    """Best-effort LAN IPv4 for other devices on the same network."""
+    # Preferred path: the adapter selected for outbound traffic.
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+
+    # Fallback path: any private non-loopback IPv4 from local host resolution.
+    try:
+        _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
+        for ip in addrs:
+            if ip.startswith(("10.", "172.", "192.168.")) and not ip.startswith("127."):
+                return ip
+    except Exception:
+        pass
+    return None
+
+
+def _best_jam_url(request: Request) -> str:
+    """Build a jam URL that is most likely reachable from phones/tablets."""
+    port = request.url.port or 8420
+    req_host = (request.url.hostname or "").strip("[]")
+    if req_host and req_host not in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+        return f"http://{req_host}:{port}/jam"
+    lan_ip = _detect_lan_ip() or "localhost"
+    return f"http://{lan_ip}:{port}/jam"
+
+
+@app.get("/jam", response_class=HTMLResponse)
+async def jam_page(request: Request):
+    """Fullscreen shader demo for jam sessions — QR code injected inline."""
+    jam_url = _best_jam_url(request)
+    qr_data_url = _jam_qr_data_url(jam_url)
+
+    html = (STATIC_DIR / "join.html").read_text(encoding="utf-8")
+    html = html.replace("__QR_DATA_URL__", qr_data_url)
+    html = html.replace("__JAM_URL__", jam_url)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+@app.get("/join", response_class=HTMLResponse)
+async def join_page(request: Request):
+    """Alias of /jam so QR behavior stays identical in one place."""
+    jam_url = _best_jam_url(request)
+    qr_data_url = _jam_qr_data_url(jam_url)
+    html = (STATIC_DIR / "jam.html").read_text(encoding="utf-8")
+    html = html.replace("__QR_DATA_URL__", qr_data_url)
+    html = html.replace("__JAM_URL__", jam_url)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
 @app.get("/static/{path:path}")
 async def serve_static(path: str):
     file = STATIC_DIR / path
@@ -478,7 +560,7 @@ async def upload_audio(file: UploadFile):
         shutil.copyfileobj(file.file, f)
 
     # Analyze in background thread to not block the event loop
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     frames, sr = await loop.run_in_executor(
         None, lambda: analyze_file(
             str(dest),
@@ -531,7 +613,7 @@ async def upload_img2img(file: UploadFile):
 
     masks, embeddings = state.ensure_glyph_resources()
 
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     grid, _ = await loop.run_in_executor(
         None, lambda: image_to_glyph_grid(img_arr, masks, embeddings)
     )
@@ -554,13 +636,15 @@ async def spotify_auth():
 
 
 @app.get("/api/spotify/callback")
-async def spotify_callback(code: str = "", error: str = ""):
+async def spotify_callback(code: str = "", state: str = "", error: str = ""):
     if error:
         return HTMLResponse(f"<p>Spotify auth error: {error}</p>", status_code=400)
     if not code or _spotify_client is None:
         return HTMLResponse("<p>Missing code</p>", status_code=400)
-    loop = asyncio.get_event_loop()
-    ok = await loop.run_in_executor(None, lambda: _spotify_client.handle_callback(code))
+    if not state:
+        return HTMLResponse("<p>Missing state — possible CSRF attempt</p>", status_code=400)
+    loop = asyncio.get_running_loop()
+    ok = await loop.run_in_executor(None, lambda: _spotify_client.handle_callback(code, state))
     if ok:
         return HTMLResponse(
             "<html><body style='font-family:monospace;background:#1a1a1a;color:#e0e0e0;"
@@ -568,7 +652,7 @@ async def spotify_callback(code: str = "", error: str = ""):
             "<p>Spotify connected! You can close this window.</p>"
             "<script>setTimeout(()=>window.close(),1500)</script></body></html>"
         )
-    return HTMLResponse("<p>Failed to connect Spotify</p>", status_code=500)
+    return HTMLResponse("<p>Failed to connect Spotify (state mismatch or token error)</p>", status_code=400)
 
 
 @app.get("/api/spotify/current")
@@ -576,69 +660,116 @@ async def spotify_current():
     return _spotify_current_track or {}
 
 
+@app.get("/api/spotify/config")
+async def spotify_config():
+    """Debug endpoint — shows the redirect_uri the server is using right now."""
+    from easey_glyph.spotify.client import CLIENT_ID, _redirect_uri
+    return {
+        "client_id_set": bool(CLIENT_ID),
+        "redirect_uri": _redirect_uri(),
+        "authenticated": _spotify_client.is_authenticated if _spotify_client else False,
+    }
+
+
 @app.post("/api/lyrics/generate")
 async def lyrics_generate(request: Request):
+    """Re-fetch synced lyrics for the current track (e.g. if they didn't load on song change)."""
     data = await request.json()
     track = str(data.get("track", ""))
     artist = str(data.get("artist", ""))
+    album = str(data.get("album", ""))
+    duration_ms = int(data.get("duration_ms", 0))
+    track_id = str(data.get("track_id", ""))
     if not track:
         return {"error": "track required"}
-    text = await _generate_lyrics(track, artist)
-    if text:
-        await _broadcast_raw({"type": "lyrics", "track": track, "artist": artist, "text": text})
-    return {"text": text}
+    await _fetch_and_broadcast_lyrics(track, artist, album=album, duration_ms=duration_ms, track_id=track_id)
+    return {"ok": True}
 
 
 async def _spotify_poll_loop():
-    global _spotify_client, _spotify_current_track, _spotify_last_track_id
-    _spotify_client = SpotifyClient()
+    global _spotify_current_track, _spotify_last_track_id
+    # _spotify_client is initialised in _on_startup before this loop runs.
     while True:
-        await asyncio.sleep(5)
-        if not _spotify_client.is_authenticated:
+        await asyncio.sleep(3)
+        if _spotify_client is None or not _spotify_client.is_authenticated:
             continue
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         track = await loop.run_in_executor(None, _spotify_client.get_current_track)
         _spotify_current_track = track
-        await _broadcast_raw({"type": "spotify_track", **(track if track else {"track": None})})
+        # Include server timestamp so client can compensate for network latency.
+        import time as _time
+        msg = {"type": "spotify_track", "server_ts": int(_time.time() * 1000)}
+        msg.update(track if track else {"track": None})
+        await _broadcast_raw(msg)
         if track and track.get("track_id") and track["track_id"] != _spotify_last_track_id:
             _spotify_last_track_id = track["track_id"]
-            asyncio.create_task(_auto_lyrics(track["track"], track["artist"]))
+            asyncio.create_task(_fetch_and_broadcast_lyrics(
+                track["track"], track["artist"],
+                album=track.get("album", ""),
+                duration_ms=track.get("duration_ms", 0),
+                track_id=track["track_id"],
+            ))
 
 
-async def _auto_lyrics(track: str, artist: str):
-    text = await _generate_lyrics(track, artist)
-    if text:
-        await _broadcast_raw({"type": "lyrics", "track": track, "artist": artist, "text": text})
+def _fetch_lrc_lyrics(track: str, artist: str, album: str, duration_ms: int) -> dict:
+    """Fetch synced LRC lyrics from lrclib.net (free, no API key required)."""
+    import re
+    import urllib.parse
+    import urllib.request
 
-
-def _call_openai_lyrics(api_key: str, track: str, artist: str) -> str:
+    params = urllib.parse.urlencode({
+        "artist_name": artist,
+        "track_name": track,
+        "album_name": album,
+        "duration": duration_ms // 1000,
+    })
+    url = f"https://lrclib.net/api/get?{params}"
     try:
-        import openai
-        client = openai.OpenAI(api_key=api_key)
-        resp = client.chat.completions.create(
-            model="gpt-4o-mini",
-            max_tokens=600,
-            messages=[{
-                "role": "user",
-                "content": (
-                    f"Write original song lyrics inspired by '{track}' by {artist}. "
-                    "Keep them poetic, evocative, 2-3 verses. "
-                    "Return just the lyrics — no intro text or commentary."
-                ),
-            }],
-        )
-        return resp.choices[0].message.content or ""
+        req = urllib.request.Request(url, headers={"User-Agent": "easey-glyph/1.0 (live-lyrics)"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status == 404:
+                return {"lines": [], "plain": ""}
+            data = json.loads(resp.read())
     except Exception as e:
-        print(f"Lyrics generation error: {e}")
-        return ""
+        print(f"[Lyrics] lrclib fetch error: {e}")
+        return {"lines": [], "plain": ""}
+
+    synced = data.get("syncedLyrics") or ""
+    plain = data.get("plainLyrics") or ""
+
+    lines = []
+    if synced:
+        for raw_line in synced.splitlines():
+            m = re.match(r'\[(\d+):(\d+(?:\.\d+)?)\](.*)', raw_line)
+            if m:
+                minutes = int(m.group(1))
+                seconds = float(m.group(2))
+                time_ms = int((minutes * 60 + seconds) * 1000)
+                text = m.group(3).strip()
+                lines.append({"time_ms": time_ms, "text": text})
+
+    return {"lines": lines, "plain": plain}
 
 
-async def _generate_lyrics(track: str, artist: str) -> str:
-    api_key = os.getenv("OPENAI_API_KEY", "")
-    if not api_key:
-        return ""
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, lambda: _call_openai_lyrics(api_key, track, artist))
+async def _fetch_and_broadcast_lyrics(
+    track: str, artist: str, album: str = "", duration_ms: int = 0, track_id: str = ""
+):
+    global _last_lyrics_msg
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(
+        None, lambda: _fetch_lrc_lyrics(track, artist, album, duration_ms)
+    )
+    msg = {
+        "type": "lyrics_synced",
+        "track_id": track_id,
+        "track": track,
+        "artist": artist,
+        "lines": result["lines"],
+        "plain": result["plain"],
+        "has_sync": bool(result["lines"]),
+    }
+    _last_lyrics_msg = msg
+    await _broadcast_raw(msg)
 
 
 # ---------------------------------------------------------------------------
@@ -662,6 +793,15 @@ async def websocket_endpoint(ws: WebSocket):
     try:
         snapshot = _build_state_snapshot()
         await ws.send_text(json.dumps(snapshot))
+        # Send current Spotify track so the client knows what's playing
+        if _spotify_current_track:
+            import time as _time
+            track_msg = {"type": "spotify_track", "server_ts": int(_time.time() * 1000)}
+            track_msg.update(_spotify_current_track)
+            await ws.send_text(json.dumps(track_msg))
+        # Send cached lyrics so late-joining clients (e.g. /jam) don't miss them
+        if _last_lyrics_msg:
+            await ws.send_text(json.dumps(_last_lyrics_msg))
     except Exception as e:
         if isinstance(e, (WebSocketDisconnect, RuntimeError)):
             async with _connections_lock:
@@ -703,7 +843,7 @@ async def _shared_render_loop():
     global _latest_frame, _latest_meta_json, _frame_counter
 
     fps_smooth = 60.0
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     frame_idx = 0
 
     while True:
@@ -1679,6 +1819,8 @@ def _render_one_frame_impl(include_preview: bool = True, preview_fraction: float
         # Client "AI health" (performance monitor): ok unless last _rt_future raised
         "ai_health": "ok" if _rt_last_error is None else "degraded",
         "last_rt_error": _rt_last_error,
+        "audio_time": getattr(state, "audio_time", 0.0),
+        "audio_filename": getattr(state, "audio_filename", None),
     }
 
     if state.source_mode == "camera":
@@ -1730,7 +1872,7 @@ async def _recv_loop(ws: WebSocket):
                 _camera_frames_recv += 1
                 # Only encode if previous frame is done (latest-wins, drop intermediates)
                 if state._camera_encode_future is None or state._camera_encode_future.done():
-                    state._camera_encode_future = asyncio.get_event_loop().run_in_executor(
+                    state._camera_encode_future = asyncio.get_running_loop().run_in_executor(
                         None, _process_camera_frame, frame_bytes,
                     )
             continue
@@ -1946,7 +2088,7 @@ async def _recv_loop(ws: WebSocket):
                 except (WebSocketDisconnect, RuntimeError, OSError):
                     pass
                 continue
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             try:
                 await loop.run_in_executor(None, _swap_checkpoint_sync, path)
                 try:

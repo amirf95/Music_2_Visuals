@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import secrets
 import time
 import urllib.error
 import urllib.parse
@@ -14,23 +15,59 @@ TOKEN_FILE = Path.home() / ".easey-glyph-spotify.json"
 SCOPES = "user-read-currently-playing user-read-playback-state"
 
 
-def _load_dotenv():
-    env_path = Path(__file__).resolve().parent.parent.parent.parent / ".env"
-    if not env_path.exists():
+def _find_dotenv() -> Optional[Path]:
+    """Search upward from both __file__ and CWD for the nearest .env file."""
+    candidates: list[Path] = []
+    # Walk up from this source file (handles editable installs)
+    p = Path(__file__).resolve()
+    for _ in range(6):
+        p = p.parent
+        candidates.append(p / ".env")
+    # Walk up from the current working directory (handles `uv run` from project root)
+    p = Path.cwd()
+    for _ in range(6):
+        candidates.append(p / ".env")
+        parent = p.parent
+        if parent == p:
+            break
+        p = parent
+    for c in candidates:
+        if c.exists():
+            return c
+    return None
+
+
+def _load_dotenv() -> None:
+    env_path = _find_dotenv()
+    if env_path is None:
         return
-    for line in env_path.read_text().splitlines():
+    for line in env_path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        os.environ.setdefault(key.strip(), val.strip())
+        # Always write so that a changed .env takes effect on reload.
+        os.environ[key.strip()] = val.strip()
 
 
 _load_dotenv()
 
+
+def _client_id() -> str:
+    return os.getenv("SPOTIFY_CLIENT_ID", "")
+
+
+def _client_secret() -> str:
+    return os.getenv("SPOTIFY_CLIENT_SECRET", "")
+
+
+def _redirect_uri() -> str:
+    return os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8420/api/spotify/callback")
+
+
+# Keep module-level names for any external code that imported them directly.
 CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
-REDIRECT_URI = os.getenv("SPOTIFY_REDIRECT_URI", "http://localhost:8420/api/spotify/callback")
 
 
 class SpotifyClient:
@@ -38,6 +75,7 @@ class SpotifyClient:
         self._access_token: Optional[str] = None
         self._refresh_token: Optional[str] = None
         self._token_expiry: float = 0.0
+        self._oauth_state: Optional[str] = None  # CSRF token for OAuth flow
         self._load_tokens()
 
     # ── persistence ──────────────────────────────────────────────────
@@ -65,20 +103,32 @@ class SpotifyClient:
     # ── OAuth ─────────────────────────────────────────────────────────
 
     def get_auth_url(self) -> str:
+        # Generate a fresh CSRF state token for this auth attempt.
+        self._oauth_state = secrets.token_urlsafe(24)
+        redirect = _redirect_uri()
+        print(f"[Spotify] Auth URL — redirect_uri = {redirect}")
         params = {
-            "client_id": CLIENT_ID,
+            "client_id": _client_id(),
             "response_type": "code",
-            "redirect_uri": REDIRECT_URI,
+            "redirect_uri": redirect,
             "scope": SCOPES,
+            "state": self._oauth_state,
             "show_dialog": "false",
         }
         return "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode(params)
 
-    def handle_callback(self, code: str) -> bool:
+    def handle_callback(self, code: str, state: str = "") -> bool:
+        # Verify the state parameter to mitigate CSRF.
+        # Use secrets.compare_digest for constant-time comparison.
+        if not self._oauth_state or not state or not secrets.compare_digest(self._oauth_state, state):
+            print("Spotify OAuth: state mismatch — possible CSRF, rejecting callback")
+            return False
+        # Single-use: clear state once consumed.
+        self._oauth_state = None
         data = urllib.parse.urlencode({
             "grant_type": "authorization_code",
             "code": code,
-            "redirect_uri": REDIRECT_URI,
+            "redirect_uri": _redirect_uri(),
         }).encode()
         return self._fetch_tokens(data)
 
@@ -92,7 +142,7 @@ class SpotifyClient:
         return self._fetch_tokens(data)
 
     def _fetch_tokens(self, body: bytes) -> bool:
-        creds = base64.b64encode(f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
+        creds = base64.b64encode(f"{_client_id()}:{_client_secret()}".encode()).decode()
         req = urllib.request.Request(
             "https://accounts.spotify.com/api/token",
             data=body,
@@ -170,4 +220,6 @@ class SpotifyClient:
             "album_art": art_url,
             "is_playing": body.get("is_playing", False),
             "track_id": item.get("id", ""),
+            "progress_ms": body.get("progress_ms", 0),
+            "duration_ms": item.get("duration_ms", 0),
         }

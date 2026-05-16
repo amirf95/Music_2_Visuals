@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EASEy-GLYPH Jam</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #000;
+      overflow: hidden;
+      font-family: monospace;
+      color: #fff;
+    }
+
+    #demo-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* ── QR panel ─────────────────────────────────────────────── */
+    #qr-panel {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid rgba(0, 255, 255, 0.25);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      z-index: 100;
+      transition: opacity 0.4s;
+      cursor: default;
+    }
+    #qr-panel:hover { opacity: 1 !important; }
+
+    #qr-img {
+      display: block;
+      width: 170px;
+      height: 170px;
+      image-rendering: pixelated;
+      border-radius: 4px;
+      background: #fff;
+      padding: 6px;
+    }
+
+    #qr-fallback {
+      display: none;
+      width: 130px;
+      padding: 8px 0;
+      font-size: 9px;
+      color: #0ff;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+
+    #qr-url {
+      margin-top: 7px;
+      font-size: 9px;
+      color: rgba(0, 255, 255, 0.7);
+      max-width: 130px;
+      word-break: break-all;
+      line-height: 1.3;
+    }
+
+    #qr-label {
+      margin-top: 4px;
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.4);
+      letter-spacing: 0.05em;
+    }
+
+    /* ── WS status dot ────────────────────────────────────────── */
+    #ws-dot {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f44;
+      z-index: 100;
+      transition: background 0.3s;
+    }
+    #ws-dot.connected { background: #0f0; }
+
+    /* ── Top-right controls ───────────────────────────────────── */
+    #demo-hud {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 100;
+      display: flex;
+      gap: 6px;
+    }
+    #demo-panel-btn, #back-btn {
+      background: rgba(0,0,0,0.6);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff;
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    #demo-panel-btn:hover, #back-btn:hover { border-color: rgba(0,255,255,0.5); }
+
+    /* ── lyrics toggle pill ── */
+    #lyrics-toggle-btn {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(10, 10, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.75);
+      cursor: pointer;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: background 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.2s;
+      box-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+    }
+    #lyrics-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: #fff;
+    }
+    #lyrics-toggle-btn.lrc-off {
+      color: rgba(255, 255, 255, 0.25);
+      border-color: rgba(255, 255, 255, 0.08);
+      background: rgba(10, 10, 14, 0.5);
+    }
+
+    /* ── nav pill ── */
+    .site-nav{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:rgba(10,10,14,.88);border:1px solid rgba(255,255,255,.11);border-radius:50px;padding:5px 8px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9999;box-shadow:0 4px 24px rgba(0,0,0,.55);transition:opacity .4s}
+    .snav-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 14px;border-radius:40px;color:rgba(255,255,255,.45);text-decoration:none;font-size:9px;letter-spacing:.09em;text-transform:uppercase;font-family:ui-monospace,monospace;transition:background .15s,color .15s;white-space:nowrap}
+    .snav-item:hover{background:rgba(255,255,255,.08);color:rgba(255,255,255,.9)}
+    .snav-item[aria-current="page"]{background:rgba(68,136,255,.18);color:#4d93ff}
+
+    /* ── FX panel ─────────────────────────────────────────────── */
+    #demo-panel {
+      position: fixed;
+      top: 48px;
+      right: 10px;
+      width: 260px;
+      background: rgba(0,0,0,0.85);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      padding: 12px;
+      z-index: 101;
+      display: none;
+      max-height: calc(100vh - 60px);
+      overflow-y: auto;
+    }
+    #demo-panel.visible { display: block; }
+
+    .demo-panel-title {
+      font-size: 11px;
+      color: rgba(0,255,255,0.7);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 8px;
+    }
+    .demo-panel-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .demo-panel-toggle { cursor: pointer; accent-color: #0ff; flex-shrink: 0; }
+    .demo-panel-label { font-size: 11px; flex: 1; }
+    .demo-panel-bar {
+      width: 50px; height: 4px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 2px; flex-shrink: 0;
+    }
+    .demo-panel-bar-fill {
+      height: 100%; background: #0ff; border-radius: 2px;
+      width: 0%; transition: width 0.05s;
+    }
+    .demo-panel-val { font-size: 10px; color: #888; width: 28px; text-align: right; }
+
+    #mode-row { display: flex; gap: 4px; margin-bottom: 10px; }
+    #mode-row button {
+      flex: 1;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #ccc; border-radius: 4px;
+      padding: 4px 0; cursor: pointer; font-size: 10px;
+    }
+    #mode-row button.active {
+      background: rgba(0,255,255,0.15);
+      border-color: rgba(0,255,255,0.5);
+      color: #0ff;
+    }
+    hr.demo-sep { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 8px 0; }
+
+    /* ── Lyrics stage ──────────────────────────────────────────── */
+    #lyrics-stage {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: min(860px, 88vw);
+      text-align: center;
+      z-index: 50;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      opacity: 0.8;
+      filter: blur(0.6px);
+      transition: opacity 0.5s ease;
+    }
+
+    #lyrics-stage.lrc-hidden {
+      opacity: 0 !important;
+    }
+
+    #lyrics-prev {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-style: italic;
+      font-size: clamp(13px, 1.6vw, 22px);
+      color: rgba(255, 255, 255, 0.28);
+      letter-spacing: 0.03em;
+      line-height: 1.3;
+      transition: opacity 0.6s ease, transform 0.6s ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    #lyrics-current {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-style: italic;
+      font-weight: 700;
+      font-size: clamp(26px, 4.5vw, 62px);
+      color: rgba(255, 255, 255, 0.96);
+      letter-spacing: 0.01em;
+      line-height: 1.15;
+      text-shadow:
+        0 0 60px rgba(255, 255, 255, 0.22),
+        0 0 120px rgba(180, 160, 255, 0.12),
+        0 3px 24px rgba(0, 0, 0, 0.9);
+      word-break: break-word;
+      /* no opacity transition — conflicts with lrc-in animation */
+    }
+
+    #lyrics-cursor {
+      display: inline-block;
+      width: 3px;
+      height: 0.82em;
+      background: rgba(255, 255, 255, 0.75);
+      border-radius: 2px;
+      margin-left: 3px;
+      vertical-align: -0.05em;
+      animation: lrc-blink 0.65s step-end infinite;
+    }
+
+    @keyframes lrc-blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    /* Fade-in when a new line starts */
+    @keyframes lrc-in {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0);   }
+    }
+
+    #lyrics-current.lrc-entering {
+      animation: lrc-in 0.3s ease forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="demo-canvas"></canvas>
+  <div id="ws-dot" title="WebSocket connection"></div>
+
+  <div id="demo-hud">
+    <button id="back-btn" onclick="location.href='/'">&#8592; Control</button>
+    <button id="demo-panel-btn" title="Toggle effects panel (C)">&#9776; FX</button>
+  </div>
+
+  <!-- Floating lyrics toggle pill -->
+  <button id="lyrics-toggle-btn" title="Toggle lyrics (L)" aria-label="Toggle lyrics">
+    <svg id="lrc-icon-on" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+    </svg>
+    <svg id="lrc-icon-off" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+      <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+      <line x1="2" y1="2" x2="22" y2="22"/>
+    </svg>
+  </button>
+
+  <div id="demo-panel">
+    <div class="demo-panel-title">Visual Mode</div>
+    <div id="mode-row">
+      <button data-mode="0" class="active">Grid</button>
+      <button data-mode="1">Bars</button>
+      <button data-mode="2">Loops</button>
+      <button data-mode="3">Waves</button>
+    </div>
+    <hr class="demo-sep">
+    <div class="demo-panel-title">Audio Effects</div>
+    <div id="fx-list"></div>
+  </div>
+
+  <!-- QR panel — src and URL injected server-side -->
+  <div id="qr-panel">
+    <img id="qr-img" src="__QR_DATA_URL__" alt="QR code">
+    <div id="qr-fallback">__JAM_URL__</div>
+    <div id="qr-url">__JAM_URL__</div>
+    <div id="qr-label">Scan to join</div>
+  </div>
+
+  <!-- ── Site navigation pill (auto-hides on this fullscreen page) ── -->
+  <nav id="site-nav-jam" class="site-nav" aria-label="Site navigation" style="opacity:1">
+    <a href="/" class="snav-item" title="Demo — live shader">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5,3 19,12 5,21"/></svg>
+      <span>Demo</span>
+    </a>
+    <a href="/full" class="snav-item" title="Full Console">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span>Console</span>
+    </a>
+    <a href="/jam" class="snav-item" aria-current="page" title="Jam — audience view">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM17 17h3v3h-3zM14 20h3"/></svg>
+      <span>Jam</span>
+    </a>
+    <a href="/join" class="snav-item" title="Join — QR code page">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0-3-3.87"/></svg>
+      <span>Join</span>
+    </a>
+  </nav>
+
+  <!-- ── Lyrics stage ── -->
+  <div id="lyrics-stage" aria-live="polite" aria-atomic="true">
+    <div id="lyrics-prev"></div>
+    <div id="lyrics-current"><span id="lyrics-text-span"></span><span id="lyrics-cursor"></span></div>
+  </div>
+
+  <script src="/static/shader_demo.js"></script>
+  <script>
+  "use strict";
+
+  /* ── Shader init ─────────────────────────────────────────────── */
+  var canvas = document.getElementById("demo-canvas");
+  var demo = null;
+
+  if (!ShaderDemo.isWebGL2Supported()) {
+    canvas.style.display = "none";
+    document.body.insertAdjacentHTML("beforeend",
+      "<div style='color:#f88;padding:40px;font-size:18px'>WebGL2 required.</div>");
+  } else {
+    demo = new ShaderDemo(canvas);
+    if (demo.isSupported()) demo.start(); else demo = null;
+  }
+
+  /* ── WebSocket ───────────────────────────────────────────────── */
+  var wsDot = document.getElementById("ws-dot");
+  var ws = null;
+  var reconnectDelay = 1000;
+
+  function connectWS() {
+    var proto = location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(proto + "//" + location.host + "/ws");
+    ws.onopen  = function () { wsDot.className = "connected"; reconnectDelay = 1000; };
+    ws.onclose = function () {
+      wsDot.className = "";
+      setTimeout(connectWS, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 1.5, 8000);
+    };
+    ws.onerror = function () { ws.close(); };
+    ws.onmessage = function (ev) {
+      if (typeof ev.data !== "string") return;
+      var msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (demo && msg.features) { demo.updateFeatures(msg.features); updateFxBars(msg.features); }
+      if (msg.type === "lyrics_synced")  { handleLyricsSynced(msg); }
+      if (msg.type === "spotify_track")  { handleSpotifyTrack(msg); }
+    };
+  }
+  connectWS();
+
+  /* ── FX panel ────────────────────────────────────────────────── */
+  var panelVisible = false;
+  var fxRows = [];
+
+  (function buildFxPanel() {
+    var list = document.getElementById("fx-list");
+    ShaderDemo.FEATURE_KEYS.forEach(function (key, i) {
+      var row = document.createElement("div");
+      row.className = "demo-panel-row";
+      var cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = true; cb.className = "demo-panel-toggle";
+      cb.addEventListener("change", function () { if (demo) demo.setEnable(key, cb.checked); });
+      var lbl = document.createElement("span");
+      lbl.className = "demo-panel-label";
+      lbl.title = ShaderDemo.FEATURE_DESCS[i];
+      lbl.textContent = ShaderDemo.FEATURE_LABELS[i];
+      var barWrap = document.createElement("div"); barWrap.className = "demo-panel-bar";
+      var barFill = document.createElement("div"); barFill.className = "demo-panel-bar-fill";
+      barWrap.appendChild(barFill);
+      var val = document.createElement("span"); val.className = "demo-panel-val";
+      row.appendChild(cb); row.appendChild(lbl); row.appendChild(barWrap); row.appendChild(val);
+      list.appendChild(row);
+      fxRows.push({ key: key, bar: barFill, val: val });
+    });
+  })();
+
+  function updateFxBars(features) {
+    fxRows.forEach(function (r) {
+      var v = features[r.key] || 0;
+      r.bar.style.width = Math.round(v * 100) + "%";
+      r.val.textContent = v.toFixed(2);
+    });
+  }
+
+  document.getElementById("demo-panel-btn").addEventListener("click", function () {
+    panelVisible = !panelVisible;
+    document.getElementById("demo-panel").classList.toggle("visible", panelVisible);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "c" || e.key === "C") {
+      panelVisible = !panelVisible;
+      document.getElementById("demo-panel").classList.toggle("visible", panelVisible);
+    }
+  });
+
+  document.getElementById("mode-row").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-mode]");
+    if (!btn || !demo) return;
+    demo.setVisualMode(parseInt(btn.dataset.mode, 10));
+    document.querySelectorAll("#mode-row button").forEach(function (b) {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+
+  /* ── QR panel ────────────────────────────────────────────────── */
+  var qrImg = document.getElementById("qr-img");
+  var qrFallback = document.getElementById("qr-fallback");
+  var jamUrl = (document.getElementById("qr-url").textContent || "").trim();
+
+  function showQrTextFallback() {
+    qrImg.style.display = "none";
+    qrFallback.style.display = "block";
+  }
+
+  function tryRemoteQrFallback() {
+    if (!jamUrl) {
+      showQrTextFallback();
+      return;
+    }
+    var providers = [
+      "https://api.qrserver.com/v1/create-qr-code/?size=256x256&ecc=M&data=" + encodeURIComponent(jamUrl),
+      "https://quickchart.io/qr?size=256&ecLevel=M&text=" + encodeURIComponent(jamUrl)
+    ];
+    var idx = 0;
+    function nextProvider() {
+      if (idx >= providers.length) {
+        showQrTextFallback();
+        return;
+      }
+      qrImg.onerror = function () {
+        idx += 1;
+        nextProvider();
+      };
+      qrImg.src = providers[idx];
+      qrImg.style.display = "block";
+      qrFallback.style.display = "none";
+    }
+    nextProvider();
+  }
+
+  // Show fallback text if server didn't inject a QR (qrcode library missing)
+  if (!qrImg.src || qrImg.src.indexOf("data:") !== 0) {
+    tryRemoteQrFallback();
+  } else {
+    qrImg.onerror = function () {
+      tryRemoteQrFallback();
+    };
+  }
+
+  var qrPanel = document.getElementById("qr-panel");
+  setTimeout(function () { qrPanel.style.opacity = "0.2"; }, 8000);
+  qrPanel.addEventListener("mouseenter", function () { qrPanel.style.opacity = "1"; });
+  qrPanel.addEventListener("mouseleave", function () { qrPanel.style.opacity = "0.2"; });
+
+  /* ── Lyrics toggle ───────────────────────────────────────────── */
+  var elLyricsStage   = document.getElementById("lyrics-stage");
+  var lyricsToggleBtn = document.getElementById("lyrics-toggle-btn");
+  var lrcIconOn       = document.getElementById("lrc-icon-on");
+  var lrcIconOff      = document.getElementById("lrc-icon-off");
+  var lyricsVisible   = true;
+
+  function setLyricsVisible(on) {
+    lyricsVisible = on;
+    elLyricsStage.classList.toggle("lrc-hidden", !on);
+    lyricsToggleBtn.classList.toggle("lrc-off", !on);
+    lrcIconOn.style.display  = on  ? "block" : "none";
+    lrcIconOff.style.display = !on ? "block" : "none";
+  }
+
+  lyricsToggleBtn.addEventListener("click", function () { setLyricsVisible(!lyricsVisible); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "l" || e.key === "L") setLyricsVisible(!lyricsVisible);
+  });
+
+  /* ── Synced lyrics engine ─────────────────────────────────────── */
+  var elPrev    = document.getElementById("lyrics-prev");
+  var elCurrent = document.getElementById("lyrics-current");
+  var elSpan    = document.getElementById("lyrics-text-span");
+  var elCursor  = document.getElementById("lyrics-cursor");
+  // elLyricsStage declared above in the toggle section
+
+  var _lrcLines   = [];
+  var _lrcHasSync = false;
+  var _progressMs = 0;
+  var _progressAt = 0;
+  var _lrcLastIdx = -1;
+
+  // Typing state
+  var _typeTimer  = null;
+  var _typeTarget = "";
+  var _typePos    = 0;
+
+  function _lrcCurrentMs() {
+    return _progressMs + (Date.now() - _progressAt);
+  }
+
+  function _lrcLineAt(nowMs) {
+    var lo = 0, hi = _lrcLines.length - 1, idx = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (_lrcLines[mid].time_ms <= nowMs) { idx = mid; lo = mid + 1; }
+      else { hi = mid - 1; }
+    }
+    return idx;
+  }
+
+  function typeLine(text, prevText) {
+    // Stop any ongoing typing
+    if (_typeTimer) { clearTimeout(_typeTimer); _typeTimer = null; }
+
+    // Update dim previous line
+    elPrev.textContent = prevText || "";
+    elPrev.style.opacity = prevText ? "1" : "0";
+
+    // Trigger enter animation on the current line element
+    elCurrent.classList.remove("lrc-entering");
+    void elCurrent.offsetWidth; // reflow to restart animation
+    elCurrent.classList.add("lrc-entering");
+
+    // Show cursor
+    elCursor.style.display = "inline-block";
+    elSpan.textContent = "";
+    _typeTarget = text;
+    _typePos    = 0;
+
+    // Adapt speed so any line types out in ~1.8 s
+    var speed = text.length > 0 ? Math.max(18, Math.min(70, 1800 / text.length)) : 40;
+
+    function tick() {
+      if (_typePos >= _typeTarget.length) {
+        // Typing done — blink cursor briefly then hide
+        setTimeout(function () { elCursor.style.display = "none"; }, 1800);
+        return;
+      }
+      _typePos++;
+      elSpan.textContent = _typeTarget.slice(0, _typePos);
+      // Natural variation: small random jitter
+      _typeTimer = setTimeout(tick, speed + (Math.random() * 14 - 7));
+    }
+    tick();
+  }
+
+  function handleLyricsSynced(msg) {
+    _lrcLines   = (msg.lines || []).slice().sort(function (a, b) { return a.time_ms - b.time_ms; });
+    _lrcHasSync = !!msg.has_sync;
+    _lrcLastIdx = -1;
+
+    if (!_lrcHasSync && msg.plain) {
+      // Plain fallback: type the first line immediately
+      var lines = msg.plain.split("\n").filter(function (l) { return l.trim(); });
+      if (lines.length) typeLine(lines[0], "");
+    }
+  }
+
+  function handleSpotifyTrack(msg) {
+    if (msg.progress_ms !== undefined) {
+      var latency = msg.server_ts ? Math.max(0, Date.now() - msg.server_ts) : 0;
+      _progressMs = (msg.progress_ms || 0) + latency;
+      _progressAt = Date.now();
+    }
+  }
+
+  // 100 ms ticker — drives the synced line changes
+  setInterval(function () {
+    if (!_lrcHasSync || !_lrcLines.length) return;
+    if (_progressAt === 0) return; // no progress received yet — _lrcCurrentMs() would be huge
+    var idx = _lrcLineAt(_lrcCurrentMs());
+    if (idx === _lrcLastIdx) return;
+    _lrcLastIdx = idx;
+    var current = idx >= 0 ? _lrcLines[idx].text : "";
+    var prev    = idx > 0  ? _lrcLines[idx - 1].text : "";
+    if (current) typeLine(current, prev);
+  }, 100);
+
+  // Nav pill: auto-hide after 4 s, reappear on mouse move / touch
+  var siteNav = document.getElementById("site-nav-jam");
+  var navTimer;
+  function showNav() {
+    siteNav.style.opacity = "1";
+    siteNav.style.pointerEvents = "auto";
+    clearTimeout(navTimer);
+    navTimer = setTimeout(function () {
+      siteNav.style.opacity = "0";
+      siteNav.style.pointerEvents = "none";
+    }, 4000);
+  }
+  document.addEventListener("mousemove", showNav);
+  document.addEventListener("touchstart", showNav);
+  siteNav.addEventListener("mouseenter", function () { clearTimeout(navTimer); siteNav.style.opacity = "1"; });
+  showNav();
+  </script>
+</body>
+</html>

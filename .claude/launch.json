@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Demo Server (shader only)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Abstract v2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-abstract-v2-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Nature",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-nature-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Albums",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-albums-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Botanical",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-botanical-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Dark Psy",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-darkpsy-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Pixel",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-pixel-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    },
+    {
+      "name": "Full Console — Ukiyo-e",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "easey_glyph", "--checkpoint", "models/easey-glyph-flow-ukiyoe-realtime.safetensors", "--audio-visual", "--no-open"],
+      "port": 8420
+    }
+  ]
+}

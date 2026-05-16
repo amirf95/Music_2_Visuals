@@ -787,6 +787,8 @@ html, body {
   margin: 12px 0 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
 }
 
 /* ─── Effect Groups ─── */
@@ -1880,15 +1882,68 @@ body.show-help [data-tip]::after {
 .lyrics-container {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  min-height: 88px;
 }
 
-.lyrics-text {
-  font-size: 11px;
+/* Loading / status message */
+.lyrics-loading {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-style: italic;
+  padding: 4px 0;
+}
+
+/* ── Karaoke / synced view ── */
+.lyrics-synced {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-height: 80px;
+  justify-content: center;
+}
+
+.lyrics-line {
+  text-align: center;
+  line-height: 1.4;
+  transition: all 0.15s ease;
+  width: 100%;
+}
+
+.lyrics-line--prev {
+  font-size: 10px;
+  color: var(--text-dim);
+  opacity: 0.5;
+  min-height: 16px;
+}
+
+.lyrics-line--current {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text);
-  line-height: 1.6;
+  letter-spacing: 0.01em;
+  min-height: 22px;
+}
+
+.lyrics-line--next {
+  font-size: 10px;
+  color: var(--text-dim);
+  opacity: 0.65;
+  min-height: 16px;
+}
+
+/* ── Plain text fallback ── */
+.lyrics-plain {
+  font-size: 10px;
+  color: var(--text);
+  line-height: 1.7;
   white-space: pre-wrap;
-  max-height: 200px;
+  max-height: 180px;
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1897,20 +1952,76 @@ body.show-help [data-tip]::after {
   scrollbar-width: thin;
 }
 
-.lyrics-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* Retry button inline in the sub-section label */
+.lyrics-retry-btn {
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 11px;
+  vertical-align: middle;
 }
 
 .lyrics-status {
   font-size: 10px;
   color: var(--text-dim);
   font-style: italic;
+  margin-left: 4px;
 }
 
 .lyrics-status.generating {
   color: var(--accent);
+}
+
+/* ─── Site-wide navigation pill ─── */
+
+.site-nav {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(10, 10, 14, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 50px;
+  padding: 5px 8px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  z-index: 9999;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.3s;
+}
+
+.snav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 14px;
+  border-radius: 40px;
+  color: rgba(255, 255, 255, 0.45);
+  text-decoration: none;
+  font-size: 9px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.snav-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.snav-item[aria-current="page"] {
+  background: rgba(68, 136, 255, 0.18);
+  color: #4d93ff;
+}
+
+.snav-item svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 /* ─── Drop overlay ─── */
@@ -3081,6 +3192,30 @@ body.demo-shell {
   align-items: center;
   justify-content: center;
   gap: 14px;
+}
+
+.av-full-console-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: transparent;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  color: var(--text-dim, #888);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.av-full-console-btn:hover {
+  border-color: var(--accent, #4488ff);
+  color: var(--accent, #4488ff);
+  background: rgba(68, 136, 255, 0.06);
 }
 
 .av-primary-btn.demo-btn {

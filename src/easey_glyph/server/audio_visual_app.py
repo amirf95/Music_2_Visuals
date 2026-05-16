@@ -6,10 +6,12 @@ No model, no glyph generation — only microphone/line-in analysis for the shade
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import socket
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 
 from easey_glyph.audio.capture import AudioCapture
@@ -57,6 +59,59 @@ def _meta_json(af: AudioFrame) -> str:
     return json.dumps(meta)
 
 
+def _jam_qr_data_url(jam_url: str) -> str:
+    """Return base64 PNG data URL for a QR code pointing at jam_url, or '' on failure."""
+    import base64
+
+    try:
+        import qrcode
+
+        qr = qrcode.QRCode(
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=6,
+            border=2,
+        )
+        qr.add_data(jam_url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="white", back_color="black")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return ""
+
+
+def _detect_lan_ip() -> str | None:
+    """Best-effort LAN IPv4 for other devices on the same network."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
+        for ip in addrs:
+            if ip.startswith(("10.", "172.", "192.168.")) and not ip.startswith("127."):
+                return ip
+    except Exception:
+        pass
+    return None
+
+
+def _best_jam_url(request: Request) -> str:
+    """Build a jam URL that is most likely reachable from phones/tablets."""
+    port = request.url.port or 8420
+    req_host = (request.url.hostname or "").strip("[]")
+    if req_host and req_host not in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+        return f"http://{req_host}:{port}/jam"
+    lan_ip = _detect_lan_ip() or "localhost"
+    return f"http://{lan_ip}:{port}/jam"
+
+
 @app.on_event("startup")
 def _startup() -> None:
     global _capture
@@ -88,6 +143,34 @@ async def index() -> HTMLResponse:
 async def shader_demo_page() -> HTMLResponse:
     """Alias of home — minimal UI is already shader-first."""
     return await index()
+
+
+@app.get("/jam", response_class=HTMLResponse)
+async def jam_page(request: Request) -> HTMLResponse:
+    """Fullscreen shader demo for jam sessions — QR code injected inline."""
+    jam_url = _best_jam_url(request)
+    qr_data_url = _jam_qr_data_url(jam_url)
+    html = (STATIC_DIR / "join.html").read_text(encoding="utf-8")
+    html = html.replace("__QR_DATA_URL__", qr_data_url)
+    html = html.replace("__JAM_URL__", jam_url)
+    return HTMLResponse(
+        html,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
+
+@app.get("/join", response_class=HTMLResponse)
+async def join_page(request: Request) -> HTMLResponse:
+    """Alias of /jam so QR behavior stays identical in one place."""
+    jam_url = _best_jam_url(request)
+    qr_data_url = _jam_qr_data_url(jam_url)
+    html = (STATIC_DIR / "jam.html").read_text(encoding="utf-8")
+    html = html.replace("__QR_DATA_URL__", qr_data_url)
+    html = html.replace("__JAM_URL__", jam_url)
+    return HTMLResponse(
+        html,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @app.get("/static/{path:path}")
