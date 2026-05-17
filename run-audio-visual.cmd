@@ -2,6 +2,7 @@
 REM Starts full glyph server + minimal Audio_2_Visual UI (uv + Python).
 REM Your default browser opens to http://localhost:8420 shortly after startup (unless --no-open).
 setlocal EnableDelayedExpansion
+set PATH=%USERPROFILE%\.local\bin;%PATH%
 cd /d "%~dp0"
 if "%~1"=="" (
   set "CKPT=models/easey-glyph-flow-abstract-v2-realtime.safetensors"

@@ -105,10 +105,24 @@
       "Visual mode and audio effects work immediately. Custom background is optional. With a checkpoint server, timbre/RMS steer the glyph model via CFG (see JSON mood_bridge); set CFG > 0 and live CFG in /full. Press P for FPS, pool, and mood readout.";
     panel.appendChild(intro);
 
-    var title = document.createElement("div");
+    var titleRow = document.createElement("div");
+    titleRow.className = "demo-panel-title-row";
+    var title = document.createElement("span");
     title.className = "demo-panel-title";
     title.textContent = "Audio Effects";
-    panel.appendChild(title);
+    var collapseBtn = document.createElement("button");
+    collapseBtn.type = "button";
+    collapseBtn.className = "demo-panel-collapse-btn";
+    collapseBtn.textContent = "−";
+    collapseBtn.title = "Collapse panel (C)";
+    collapseBtn.setAttribute("aria-label", "Collapse panel");
+    collapseBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      toggleDemoPanel();
+    });
+    titleRow.appendChild(title);
+    titleRow.appendChild(collapseBtn);
+    panel.appendChild(titleRow);
 
     var keys = ShaderDemo.FEATURE_KEYS;
     var labels = ShaderDemo.FEATURE_LABELS;
@@ -171,16 +185,22 @@
     visualModeSelect.id = "demo-visual-select";
     visualModeSelect.className = "demo-visual-select";
     var modes = [
-      "Grid",
-      "Bars",
-      "Hybrid mix (rings + phase + fluid + glyph + aurora)",
-      "Glyph AI raw + Echo mix",
-      "3D FX: Tunnel pulse",
-      "3D FX: Galaxy drift",
-      "3D FX: Liquid blob",
-      "3D FX: Codrops anomaly",
-      "3D FX: 3D music visualizer",
-      "3D FX: ThreeAudio voiceprint",
+      "Tron Grid",
+      "Audio Bars",
+      "Hybrid Mix",
+      "Glyph AI Echo",
+      "3D: Tunnel Flythrough",
+      "3D: Galaxy Drift",
+      "3D: Liquid Blob",
+      "3D: Anomaly Wireframe",
+      "3D: Spectrum Ring",
+      "3D: Voiceprint Grid",
+      "3D: Lorenz Attractor",
+      "3D: Terrain Wave",
+      "3D: Wave Mesh",
+      "3D: Radial EQ",
+      "Kaleidoscope",
+      "Lissajous",
     ];
     for (var m = 0; m < modes.length; m++) {
       var option = document.createElement("option");
@@ -195,6 +215,7 @@
     panel.appendChild(modeRow);
 
     var threeRow = document.createElement("div");
+    threeRow.id = "demo-three-fx-row";
     threeRow.className = "demo-panel-row";
     var threeCb = document.createElement("input");
     threeCb.type = "checkbox";
@@ -225,6 +246,7 @@
     });
 
     var threePresetRow = document.createElement("div");
+    threePresetRow.id = "demo-three-preset-row";
     threePresetRow.className = "demo-panel-row demo-panel-row--visual-mode";
     var threePresetLabel = document.createElement("span");
     threePresetLabel.className = "demo-panel-label";
@@ -233,12 +255,16 @@
     threePresetSelect.id = "demo-three-preset";
     threePresetSelect.className = "demo-visual-select";
     var presets = [
-      { value: "anomaly", label: "Codrops anomaly" },
-      { value: "l1ve", label: "3D music visualizer" },
-      { value: "threeaudio", label: "ThreeAudio voiceprint" },
-      { value: "tunnel", label: "Tunnel pulse" },
-      { value: "galaxy", label: "Galaxy drift" },
-      { value: "liquid", label: "Liquid blob" }
+      { value: "tunnel",     label: "Tunnel Flythrough" },
+      { value: "galaxy",     label: "Galaxy Drift" },
+      { value: "liquid",     label: "Liquid Blob" },
+      { value: "anomaly",    label: "Anomaly Wireframe" },
+      { value: "l1ve",       label: "Spectrum Ring" },
+      { value: "threeaudio", label: "Voiceprint Grid" },
+      { value: "lorenz",     label: "Lorenz Attractor" },
+      { value: "terrain",    label: "Terrain Wave" },
+      { value: "wavemesh",   label: "Wave Mesh" },
+      { value: "radial",     label: "Radial EQ" }
     ];
     for (var tp = 0; tp < presets.length; tp++) {
       var p = document.createElement("option");
@@ -256,6 +282,9 @@
     threePresetRow.appendChild(threePresetLabel);
     threePresetRow.appendChild(threePresetSelect);
     panel.appendChild(threePresetRow);
+
+    // Three.js overlay controls are visible initially (default mode = Tron Grid = 0)
+    // The change handler keeps them in sync from that point on
 
     var bgDetails = document.createElement("details");
     bgDetails.className = "demo-panel-bg-details";
@@ -374,13 +403,23 @@
     visualModeSelect.addEventListener("change", function () {
       var val = parseInt(this.value, 10);
       currentVisualMode = val;
-      if (val >= 4) {
+      // Three.js overlay controls only make sense on Tron Grid mode
+      var _fxRow = document.getElementById("demo-three-fx-row");
+      var _presetRow = document.getElementById("demo-three-preset-row");
+      var showOverlay = val === 0;
+      if (_fxRow)     _fxRow.style.display     = showOverlay ? "flex" : "none";
+      if (_presetRow) _presetRow.style.display  = showOverlay ? "flex" : "none";
+      if (val >= 4 && val <= 13) {
         var preset = "tunnel";
         if (val === 5) preset = "galaxy";
         else if (val === 6) preset = "liquid";
         else if (val === 7) preset = "anomaly";
         else if (val === 8) preset = "l1ve";
         else if (val === 9) preset = "threeaudio";
+        else if (val === 10) preset = "lorenz";
+        else if (val === 11) preset = "terrain";
+        else if (val === 12) preset = "wavemesh";
+        else if (val === 13) preset = "radial";
         threeFxPreset = preset;
         threeFxEnabled = true;
         var threeOk = _ensureThreeFxReady();
@@ -393,17 +432,31 @@
         if (shaderDemo) shaderDemo.setVisualMode(0);
         _setThreeModePresentation(true);
       } else {
-        threeFxEnabled = false;
-        if (threeFx && typeof threeFx.setEnabled === "function") {
-          threeFx.setEnabled(false);
+        if (val === 0) {
+          // Tron Grid: preserve threeFxEnabled from the checkbox and restore
+          // the Three.js preset from the dropdown so the overlay reappears.
+          if (threeFx && threeFxEnabled) {
+            var gridPreset = threePresetSelect.value || threeFxPreset;
+            threeFxPreset = gridPreset;
+            if (typeof threeFx.setPreset === "function") threeFx.setPreset(gridPreset);
+            if (typeof threeFx.setEnabled === "function") threeFx.setEnabled(true);
+            if (typeof threeFx.start === "function") threeFx.start();
+          }
+        } else {
+          // All other shader modes: disable Three.js overlay entirely.
+          threeFxEnabled = false;
+          if (threeFx && typeof threeFx.setEnabled === "function") {
+            threeFx.setEnabled(false);
+          }
         }
         if (shaderDemo) {
-          // Compact routing:
           // 0 => Grid, 1 => Bars, 2 => Hybrid mix, 3 => Glyph+Echo mix.
           var shaderMode = 0;
           if (val === 1) shaderMode = 1;
           else if (val === 2) shaderMode = 2;
           else if (val === 3) shaderMode = 8;
+          else if (val === 14) shaderMode = 11;
+          else if (val === 15) shaderMode = 12;
           shaderDemo.setVisualMode(shaderMode);
         }
         _setThreeModePresentation(false);
@@ -917,6 +970,45 @@
     initSpectrumRail();
     initSpectrumDragAndToggle();
     initGsapPanelDrift();
+
+    // Header expand/collapse toggle (H key or button)
+    // In demo-shell CSS the header is collapsed by default; "is-expanded" shows it
+    var headerMinBtn = document.getElementById("av-header-minimize");
+    var avMain = document.getElementById("av-main");
+    var _isDemoShell = document.body.classList.contains("demo-shell");
+    function toggleHeaderMinimize() {
+      if (!avMain) return;
+      if (_isDemoShell) {
+        // Demo shell: CSS hides by default, toggle "is-expanded"
+        var expanded = avMain.classList.toggle("is-expanded");
+        if (headerMinBtn) headerMinBtn.textContent = expanded ? "−" : "+";
+      } else {
+        // Normal page: toggle "is-minimized"
+        var minimized = avMain.classList.toggle("is-minimized");
+        if (headerMinBtn) headerMinBtn.textContent = minimized ? "+" : "−";
+        try { localStorage.setItem("av-header-minimized", minimized ? "1" : "0"); } catch(e) {}
+      }
+    }
+    if (headerMinBtn) {
+      headerMinBtn.addEventListener("click", function (e) { e.stopPropagation(); toggleHeaderMinimize(); });
+    }
+    // In demo shell: start collapsed, button shows "+"
+    if (_isDemoShell && headerMinBtn) headerMinBtn.textContent = "+";
+    // In normal page: restore saved minimized state
+    if (!_isDemoShell) {
+      try {
+        if (localStorage.getItem("av-header-minimized") === "1" && avMain) {
+          avMain.classList.add("is-minimized");
+          if (headerMinBtn) headerMinBtn.textContent = "+";
+        }
+      } catch(e) {}
+    }
+    // H key shortcut
+    document.addEventListener("keydown", function (e) {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "h" || e.key === "H") { toggleHeaderMinimize(); e.preventDefault(); }
+    });
 
     glyphPreviewCanvas = document.getElementById("canvas");
     if (glyphPreviewCanvas) glyphPreviewCtx = glyphPreviewCanvas.getContext("2d");

@@ -665,6 +665,56 @@ vec3 drawAuroraMode(vec2 uv, vec3 bgColor, vec2 scrUV) {
   return mix(bgColor * (0.12 + u_rms * 0.08), col, 0.94);
 }
 
+// Mode 11: Kaleidoscope — fold UV into N-way mirror symmetry then run grid shader inside
+vec3 drawKaleidoscopeMode(vec2 uv, vec3 bgColor, vec2 scrUV) {
+  const float TAU = 6.2831853;
+  const float N = 7.0;
+  float r = length(uv);
+  float a = atan(uv.y, uv.x);
+  float seg = TAU / N;
+  a = mod(a + u_time * (0.04 + u_flux * 0.06) + u_phase * 0.5, seg);
+  if (a > seg * 0.5) a = seg - a;
+  vec2 fUV = vec2(cos(a), sin(a)) * r;
+  // Color the folded UV using aurora + overlay
+  vec3 col = drawAuroraMode(fUV, bgColor, scrUV) * 0.65;
+  float rings = sin(r * (18.0 + u_bandwidth * 12.0) - u_time * (2.0 + u_bass * 2.5));
+  rings = pow(max(rings, 0.0), 2.5);
+  col += hueShift(vec3(0.3, 0.8, 1.0), u_centroid * 0.4 + u_phase * 0.3) * rings * (0.4 + u_rms * 0.6);
+  float spokes = abs(sin(a * N * 0.5));
+  spokes = smoothstep(0.88, 1.0, spokes) * exp(-r * 0.6);
+  col += hueShift(vec3(1.0, 0.6, 0.2), u_phase * 0.25) * spokes * (0.5 + u_treble * 0.6);
+  col *= 0.92 + u_rms * 0.12;
+  return col;
+}
+
+// Mode 12: Lissajous oscilloscope — classic XY figures driven by spectral features
+vec3 drawLissajousMode(vec2 uv, vec3 bgColor) {
+  float a = 2.0 + floor(u_bass * 4.5 + 0.5);
+  float b = 3.0 + floor(u_treble * 3.5 + 0.5);
+  float delta = u_phase * 3.14159265 + u_centroid * 1.2;
+  float scale = 0.68 + u_rms * 0.18;
+  vec3 col = bgColor * 0.06;
+  float minD = 1e6;
+  const int STEPS = 320;
+  for (int i = 0; i < STEPS; i++) {
+    float tt = float(i) / float(STEPS) * 6.2831853;
+    vec2 p = vec2(sin(a * tt + delta), sin(b * tt)) * scale;
+    float d = length(uv - p);
+    if (d < minD) minD = d;
+  }
+  float line = exp(-minD * (55.0 + u_flux * 30.0));
+  float line2 = exp(-minD * (20.0 + u_bandwidth * 15.0));
+  vec3 lineCol = hueShift(vec3(0.15, 0.85, 1.0), u_centroid * 0.5 + u_phase * 0.35);
+  col += lineCol * line * (0.85 + u_rms * 0.8);
+  col += hueShift(lineCol, 0.12) * line2 * 0.28;
+  float ot = u_time - u_onset_time;
+  if (ot >= 0.0 && ot < 0.5) {
+    float e = 1.0 - ot / 0.5;
+    col += vec3(1.0, 0.9, 1.0) * e * e * u_onset * 0.6;
+  }
+  return col * (0.9 + u_rms * 0.1);
+}
+
 void main() {
   vec2 uv = v_uv * 2.0 - 1.0;
   float aspect = u_resolution.x / u_resolution.y;
@@ -696,6 +746,10 @@ void main() {
     col = drawHybridMixMode(uv, bgColor, v_uv);
   } else if (u_visualMode == 8) {
     col = drawGlyphEchoMixMode(uv, bgColor, v_uv);
+  } else if (u_visualMode == 11) {
+    col = drawKaleidoscopeMode(uv, bgColor, v_uv);
+  } else if (u_visualMode == 12) {
+    col = drawLissajousMode(uv, bgColor);
   } else {
     // Default: Grid mode (u_visualMode == 0)
     

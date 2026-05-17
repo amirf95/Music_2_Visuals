@@ -2834,17 +2834,50 @@ body.is-mobile [data-morph].active {
   display: flex;
 }
 
+/* Panel title row — title + collapse button */
+.demo-panel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  margin: 0 0 2px;
+}
+
 .demo-panel-title {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 2px;
   color: rgba(255, 255, 255, 0.4);
-  margin: 0 0 2px;
+  margin: 0;
   flex-shrink: 0;
+}
+
+.demo-panel-title-row + .demo-panel-title {
+  margin-top: 8px;
 }
 
 .demo-panel-title:not(:first-child) {
   margin-top: 8px;
+}
+
+/* − collapse button inside the panel */
+.demo-panel-collapse-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  line-height: 1;
+  padding: 1px 7px 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+
+.demo-panel-collapse-btn:hover {
+  background: rgba(0, 204, 216, 0.18);
+  border-color: rgba(0, 204, 216, 0.4);
+  color: #fff;
 }
 
 .demo-panel-row {
@@ -3083,8 +3116,71 @@ body.demo-shell .layout {
   display: none !important;
 }
 
+/* Hide full-console cards that leak into demo shell without a .layout wrapper */
+body.demo-shell .card,
+body.demo-shell .card--preview,
+body.demo-shell #loading-overlay,
+body.demo-shell .loading-overlay,
+body.demo-shell .loading-spinner,
+body.demo-shell #canvas-wrap,
+body.demo-shell #preview-overlay,
+body.demo-shell #drop-overlay {
+  display: none !important;
+}
+
 body.demo-shell {
   background: #000;
+}
+
+/* ─── Demo-shell: pull av-main out of document flow so it never pushes content ─── */
+body.demo-shell #av-main {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  pointer-events: none;  /* pass clicks through to canvas when collapsed */
+}
+
+body.demo-shell #av-main .av-minimal-actions,
+body.demo-shell #av-main .av-header-minimize-btn {
+  pointer-events: auto;  /* but keep buttons clickable */
+}
+
+/* Default state in demo shell: auto-minimized (thin strip) */
+body.demo-shell .av-minimal-header {
+  padding: 4px 44px 4px 10px;
+  text-align: left;
+}
+
+body.demo-shell .av-minimal-header h1,
+body.demo-shell .av-author,
+body.demo-shell .av-tagline,
+body.demo-shell #av-perf-line {
+  display: none;
+}
+
+body.demo-shell .av-minimal-actions {
+  margin-top: 0;
+  gap: 8px;
+}
+
+/* When expanded in demo shell (user clicked +) */
+body.demo-shell #av-main.is-expanded .av-minimal-header {
+  padding: 14px 44px 12px 14px;
+  text-align: center;
+}
+
+body.demo-shell #av-main.is-expanded .av-minimal-header h1,
+body.demo-shell #av-main.is-expanded .av-author,
+body.demo-shell #av-main.is-expanded .av-tagline {
+  display: block;
+}
+
+body.demo-shell #av-main.is-expanded .av-minimal-actions {
+  margin-top: 10px;
+  gap: 14px;
+  justify-content: center;
 }
 
 .demo-shell-hint {
@@ -3134,10 +3230,57 @@ body.demo-shell {
 }
 
 .av-minimal-header {
+  position: relative;
   max-width: 640px;
   margin: 0 auto;
   padding: 20px 18px 16px;
   text-align: center;
+  transition: padding 0.2s;
+}
+
+/* ─ Header minimize button ─ */
+.av-header-minimize-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 5px;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 8px 3px;
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.av-header-minimize-btn:hover {
+  background: rgba(0, 204, 216, 0.16);
+  border-color: rgba(0, 204, 216, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* ─ Minimized state: collapse to just the action buttons ─ */
+.av-minimal-wrap.is-minimized .av-minimal-header {
+  padding: 6px 40px 6px 12px;
+}
+
+.av-minimal-wrap.is-minimized .av-minimal-header h1,
+.av-minimal-wrap.is-minimized .av-author,
+.av-minimal-wrap.is-minimized .av-tagline,
+.av-minimal-wrap.is-minimized .av-perf-line {
+  display: none;
+}
+
+.av-minimal-wrap.is-minimized .av-header-minimize-btn {
+  top: 4px;
+  right: 6px;
+}
+
+.av-minimal-wrap.is-minimized .av-minimal-actions {
+  justify-content: flex-start;
+  margin: 0;
 }
 
 .av-minimal-header h1 {
