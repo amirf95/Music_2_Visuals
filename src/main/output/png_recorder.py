@@ -1,11 +1,11 @@
-"""PNG sequence recorder — writes frames as numbered PNGs for later encoding."""
+﻿"""PNG sequence recorder — writes frames as numbered PNGs for later encoding."""
 
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from easey_glyph.output import VideoOutputSender
+from main.output import VideoOutputSender
 
 
 class PNGRecorder(VideoOutputSender):

@@ -1,4 +1,4 @@
-# Audio_2_Visual - minimal UI + glyph pipeline (repo root).
+﻿# Audio_2_Visual - minimal UI + glyph pipeline (repo root).
 # Usage:
 #   .\run-audio-visual.ps1
 #   .\run-audio-visual.ps1 models/easey-glyph-flow-nature-realtime.safetensors
@@ -13,4 +13,4 @@ if (-not $checkpoint) {
 }
 
 Write-Host "Audio_2_Visual - checkpoint: $checkpoint" -ForegroundColor Cyan
-uv run python -m easey_glyph --checkpoint $checkpoint --audio-visual
+uv run python -m main --checkpoint $checkpoint --audio-visual

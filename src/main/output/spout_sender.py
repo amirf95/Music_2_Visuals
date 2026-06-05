@@ -1,8 +1,8 @@
-"""Spout video output sender (Windows only)."""
+﻿"""Spout video output sender (Windows only)."""
 
 import numpy as np
 
-from easey_glyph.output import VideoOutputSender
+from main.output import VideoOutputSender
 
 import SpoutGL
 

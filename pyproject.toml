@@ -1,4 +1,4 @@
-[project]
+﻿[project]
 name = "easey-glyph"
 version = "0.1.0"
 description = "Audio_2_Visual — live audio to WebGL (Emir Fenina)"
@@ -31,7 +31,7 @@ coreml = ["coremltools>=7.0"]
 hf = ["safetensors>=0.4.0", "huggingface-hub>=0.20.0"]
 
 [project.scripts]
-easey-glyph = "easey_glyph.__main__:main"
+easey-glyph = "main.__main__:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]
@@ -41,4 +41,4 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-easey_glyph = ["static/*"]
+main = ["static/*"]

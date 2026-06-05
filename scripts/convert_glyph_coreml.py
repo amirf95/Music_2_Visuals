@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Convert EASEy-GLYPH models to CoreML for Mac deployment.
 
 Usage:
@@ -31,8 +31,8 @@ import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from easey_glyph.model.unet import FlowUNet
-from easey_glyph.model.superres import GlyphSuperRes
+from main.model.unet import FlowUNet
+from main.model.superres import GlyphSuperRes
 
 
 def _compute_schedule(steps: int, schedule: str) -> list[float]:
@@ -145,7 +145,7 @@ def convert_unet(
 
     # Monkey-patch attention to use F.scaled_dot_product_attention
     # (traces cleanly for CoreML — avoids int ops from manual reshape/bmm)
-    from easey_glyph.model.attention import SelfAttention2d
+    from main.model.attention import SelfAttention2d
     _orig_attn_forward = SelfAttention2d.forward
 
     def _coreml_attn_forward(self, x):

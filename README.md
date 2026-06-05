@@ -1,4 +1,4 @@
-# EASEy-GLYPH — Music to Visuals
+﻿# EASEy-GLYPH — Music to Visuals
 
 Real-time audio-reactive visual art system. Generates live Unicode glyph animations driven by music using a flow-matching AI model.
 
@@ -33,7 +33,7 @@ uv sync
 .\run-audio-visual.ps1
 
 # or manually with a specific model
-uv run python -m easey_glyph --checkpoint models/easey-glyph-flow-abstract-v2-realtime.safetensors --audio-visual
+uv run python -m main --checkpoint models/easey-glyph-flow-abstract-v2-realtime.safetensors --audio-visual
 ```
 
 Then open **http://localhost:8420** in your browser.
@@ -102,7 +102,7 @@ Music_2_Visuals/
 ├── models/              # Pretrained .safetensors checkpoints
 ├── configs/             # Model & training hyperparameters (YAML)
 ├── scripts/             # Training, preprocessing, export scripts
-├── src/easey_glyph/
+├── src/main/
 │   ├── audio/           # FFT analysis, beat detection
 │   ├── glyph/           # Unicode encoding, PCA embedding
 │   ├── model/           # FlowUNet, FiLM conditioning, super-res CNN

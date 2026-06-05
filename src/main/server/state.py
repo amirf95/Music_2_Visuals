@@ -1,4 +1,4 @@
-"""ServerState: mutable state shared between WebSocket handlers and render loop."""
+﻿"""ServerState: mutable state shared between WebSocket handlers and render loop."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from dataclasses import dataclass, replace
 
 import torch
 
-from easey_glyph.audio.capture import AudioCapture
-from easey_glyph.audio.frame import AudioFrame
-from easey_glyph.midi.input import MIDIInput
-from easey_glyph.midi.mapping import MIDIMapping, load_midi_config, save_midi_config
-from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT, PNGRecorder, VideoOutputSender
-from easey_glyph.render.pipeline import EnhancementParams, GridPool
+from main.audio.capture import AudioCapture
+from main.audio.frame import AudioFrame
+from main.midi.input import MIDIInput
+from main.midi.mapping import MIDIMapping, load_midi_config, save_midi_config
+from main.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT, PNGRecorder, VideoOutputSender
+from main.render.pipeline import EnhancementParams, GridPool
 
 # Irrational-ratio oscillators for idle mode — effectively never repeats.
 # (base_freq, secondary_freq, center, amplitude_range, drift_freq)
@@ -216,8 +216,8 @@ class ServerState:
     def ensure_glyph_resources(self):
         """Lazy-load glyph atlas and embeddings (only needed for img2img)."""
         if self._glyph_masks is None:
-            from easey_glyph.glyph.rasterizer import build_glyph_atlas
-            from easey_glyph.glyph.embedding import compute_embeddings
+            from main.glyph.rasterizer import build_glyph_atlas
+            from main.glyph.embedding import compute_embeddings
             self._glyph_masks = build_glyph_atlas()
             self._glyph_embeddings = compute_embeddings()
         return self._glyph_masks, self._glyph_embeddings
@@ -389,13 +389,13 @@ class ServerState:
         """Start a video output sender by type name."""
         sender = None
         if sender_type == "ndi" and HAS_NDI:
-            from easey_glyph.output import NDISender
+            from main.output import NDISender
             sender = NDISender()
         elif sender_type == "syphon" and HAS_SYPHON:
-            from easey_glyph.output import SyphonSender
+            from main.output import SyphonSender
             sender = SyphonSender()
         elif sender_type == "spout" and HAS_SPOUT:
-            from easey_glyph.output import SpoutSender
+            from main.output import SpoutSender
             sender = SpoutSender()
 
         if sender is None:

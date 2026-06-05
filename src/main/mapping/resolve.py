@@ -1,4 +1,4 @@
-"""Centralized audio-to-effect mapping resolution.
+﻿"""Centralized audio-to-effect mapping resolution.
 
 Single source of truth for:
 - Parameter definitions (type, range, defaults, side-effect flag)
@@ -15,9 +15,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from easey_glyph.audio.frame import AudioFrame
-    from easey_glyph.render.pipeline import EnhancementParams
-    from easey_glyph.server.state import AudioMapping
+    from main.audio.frame import AudioFrame
+    from main.render.pipeline import EnhancementParams
+    from main.server.state import AudioMapping
 
 
 # ---------------------------------------------------------------------------

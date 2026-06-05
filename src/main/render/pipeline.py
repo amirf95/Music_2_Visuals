@@ -1,4 +1,4 @@
-"""Shared render pipeline: model loading, sampling, SLERP, enhancements, GridPool.
+﻿"""Shared render pipeline: model loading, sampling, SLERP, enhancements, GridPool.
 
 Used by both offline render (render_audio_reactive.py) and the live server.
 """
@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-from easey_glyph.model.unet import FlowUNet
+from main.model.unet import FlowUNet
 
 
 # ---------------------------------------------------------------------------

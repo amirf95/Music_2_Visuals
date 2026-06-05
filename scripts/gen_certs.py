@@ -1,4 +1,4 @@
-"""Generate a self-signed TLS certificate for local HTTPS development.
+﻿"""Generate a self-signed TLS certificate for local HTTPS development.
 
 Usage:
     python scripts/gen_certs.py
@@ -72,7 +72,7 @@ def main():
     print("  SPOTIFY_REDIRECT_URI=https://localhost:8420/api/spotify/callback")
     print()
     print("Start the server with HTTPS:")
-    print("  python -m easey_glyph --ssl")
+    print("  python -m main --ssl")
 
 
 if __name__ == "__main__":

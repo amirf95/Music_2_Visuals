@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Render audio-reactive Braille glyph art video.
 
 Beat-triggered: uses the full AudioAnalyzer + BeatDetector pipeline (same code
@@ -31,9 +31,9 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from easey_glyph.audio.features import analyze_file
-from easey_glyph.audio.reactive import frame_to_render_params, render_pixel_frame
-from easey_glyph.render.pipeline import (
+from main.audio.features import analyze_file
+from main.audio.reactive import frame_to_render_params, render_pixel_frame
+from main.render.pipeline import (
     EnhancementParams,
     INTERP_METHODS,
     apply_enhancements,
@@ -207,7 +207,7 @@ def main():
     # Optionally load super-resolution model
     superres_model = None
     if args.superres:
-        from easey_glyph.model.superres import load_superres
+        from main.model.superres import load_superres
         superres_model = load_superres(args.superres, device)
 
     # 3. Build beat times for SLERP interpolation

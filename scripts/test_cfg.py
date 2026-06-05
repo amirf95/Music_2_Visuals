@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Quick diagnostic: verify CFG audio conditioning is working.
 
 Generates grids from the SAME noise with different audio vectors and
@@ -18,11 +18,11 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from easey_glyph.glyph.converter import render_glyph_grid
-from easey_glyph.glyph.embedding import compute_embeddings
-from easey_glyph.glyph.rasterizer import build_glyph_atlas
-from easey_glyph.model.unet import FlowUNet
-from easey_glyph.render.pipeline import ode_sample
+from main.glyph.converter import render_glyph_grid
+from main.glyph.embedding import compute_embeddings
+from main.glyph.rasterizer import build_glyph_atlas
+from main.model.unet import FlowUNet
+from main.render.pipeline import ode_sample
 
 
 def main():

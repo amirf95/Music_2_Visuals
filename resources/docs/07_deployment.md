@@ -1,4 +1,4 @@
-# 07 — Deployment & Installation
+﻿# 07 — Deployment & Installation
 
 ## Requirements
 
@@ -49,7 +49,7 @@ easey-glyph-flow-dark-psy-v1.safetensors   (~130 MB)
 
 ### Full server (with AI model)
 ```bash
-python -m easey_glyph \
+python -m main \
   --checkpoint easey-glyph-flow-abstract-v2.safetensors \
   --host 0.0.0.0 \
   --port 8000 \
@@ -59,7 +59,7 @@ python -m easey_glyph \
 
 ### Lightweight demo (no model, audio-only shaders)
 ```bash
-python -m easey_glyph.server.audio_visual_app \
+python -m main.server.audio_visual_app \
   --host 0.0.0.0 \
   --port 8000
 ```
@@ -123,26 +123,26 @@ server {
 ### NDI (Network Device Interface)
 ```bash
 pip install cyndilib
-python -m easey_glyph --checkpoint ... --ndi
+python -m main --checkpoint ... --ndi
 ```
 Outputs a 1080p30 NDI stream named `EASEy-GLYPH`. Receive in OBS, Resolume, etc.
 
 ### Spout (Windows GPU share)
 ```bash
 pip install SpoutGL
-python -m easey_glyph --checkpoint ... --spout
+python -m main --checkpoint ... --spout
 ```
 Shares the render texture directly in GPU memory (zero-copy). Use in MadMapper or TouchDesigner.
 
 ### Syphon (macOS GPU share)
 ```bash
 pip install syphon-python
-python -m easey_glyph --checkpoint ... --syphon
+python -m main --checkpoint ... --syphon
 ```
 
 ### PNG Frame Recorder
 ```bash
-python -m easey_glyph --checkpoint ... --record ./output_frames/
+python -m main --checkpoint ... --record ./output_frames/
 ```
 Saves each rendered frame as a numbered PNG. Encode to video offline with ffmpeg:
 ```bash

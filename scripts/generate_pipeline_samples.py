@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Generate visual samples at each stage of the art → glyph pipeline.
 
 For each sampled image, produces:
@@ -22,11 +22,11 @@ import numpy as np
 import torch
 from PIL import Image
 
-from easey_glyph.audio.reactive import RenderParams, render_pixel_frame
-from easey_glyph.glyph.converter import image_to_glyph_grid, render_glyph_grid
-from easey_glyph.glyph.embedding import compute_embeddings
-from easey_glyph.glyph.rasterizer import build_glyph_atlas
-from easey_glyph.model.superres import load_superres
+from main.audio.reactive import RenderParams, render_pixel_frame
+from main.glyph.converter import image_to_glyph_grid, render_glyph_grid
+from main.glyph.embedding import compute_embeddings
+from main.glyph.rasterizer import build_glyph_atlas
+from main.model.superres import load_superres
 
 
 def neutral_params() -> RenderParams:

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Train GlyphSuperRes CNN on (32x32, 256x256) image pairs.
 
 Usage:
@@ -29,7 +29,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from easey_glyph.model.superres import GlyphSuperRes
+from main.model.superres import GlyphSuperRes
 
 
 def derive_outdir(data_path: str) -> str:

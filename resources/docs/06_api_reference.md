@@ -1,4 +1,4 @@
-# 06 — API Reference
+﻿# 06 — API Reference
 
 ## HTTP Endpoints
 
@@ -9,7 +9,7 @@ Redirects to `/demo` (main WebGL demo page).
 Serves `static/demo.html` — full WebGL2 + Three.js visualizer with control panel.
 
 ### `GET /static/{path}`
-Serves any file from `src/easey_glyph/static/`.
+Serves any file from `src/main/static/`.
 
 ---
 

@@ -1,4 +1,4 @@
-"""Video output senders for high-resolution output and video routing.
+﻿"""Video output senders for high-resolution output and video routing.
 
 Supports NDI (network), Syphon (macOS), Spout (Windows), and PNG recording.
 All senders implement the VideoOutputSender interface.
@@ -40,22 +40,22 @@ HAS_SYPHON = False
 HAS_SPOUT = False
 
 try:
-    from easey_glyph.output.ndi_sender import NDISender
+    from main.output.ndi_sender import NDISender
     HAS_NDI = True
 except ImportError:
     pass
 
 try:
-    from easey_glyph.output.syphon_sender import SyphonSender
+    from main.output.syphon_sender import SyphonSender
     HAS_SYPHON = True
 except ImportError:
     pass
 
 try:
-    from easey_glyph.output.spout_sender import SpoutSender
+    from main.output.spout_sender import SpoutSender
     HAS_SPOUT = True
 except ImportError:
     pass
 
 # Always available
-from easey_glyph.output.png_recorder import PNGRecorder
+from main.output.png_recorder import PNGRecorder

@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 REM Starts full glyph server + minimal Audio_2_Visual UI (uv + Python).
 REM Your default browser opens to http://localhost:8420 shortly after startup (unless --no-open).
 setlocal EnableDelayedExpansion
@@ -26,4 +26,4 @@ echo Audio_2_Visual - checkpoint: %CKPT%
 echo Audio_2_Visual - selected port: %PORT%
 echo Open: http://localhost:%PORT%
 echo Browser opens automatically when the server is ready ^(add --no-open to disable^).
-uv run python -m easey_glyph --checkpoint "%CKPT%" --audio-visual --port %PORT% %2 %3 %4 %5 %6 %7 %8 %9
+uv run python -m main --checkpoint "%CKPT%" --audio-visual --port %PORT% %2 %3 %4 %5 %6 %7 %8 %9

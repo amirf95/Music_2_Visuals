@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Create super-resolution training pairs from image zip.
 
 For each image: encode to glyph grid, render to 32x32 RGB (low-res input),
@@ -24,11 +24,11 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from easey_glyph.audio.frame import AudioFrame
-from easey_glyph.audio.reactive import RenderParams, render_pixel_frame
-from easey_glyph.glyph.converter import image_to_glyph_grid
-from easey_glyph.glyph.embedding import compute_embeddings
-from easey_glyph.glyph.rasterizer import build_glyph_atlas
+from main.audio.frame import AudioFrame
+from main.audio.reactive import RenderParams, render_pixel_frame
+from main.glyph.converter import image_to_glyph_grid
+from main.glyph.embedding import compute_embeddings
+from main.glyph.rasterizer import build_glyph_atlas
 
 
 def derive_output_path(input_path: str) -> str:

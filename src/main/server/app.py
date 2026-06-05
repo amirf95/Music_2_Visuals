@@ -1,4 +1,4 @@
-"""FastAPI app: HTTP routes + WebSocket for live rendering."""
+﻿"""FastAPI app: HTTP routes + WebSocket for live rendering."""
 
 import asyncio
 import io
@@ -17,10 +17,10 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile, WebSocket, WebS
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from PIL import Image
 
-from easey_glyph.audio.features import analyze_file
-from easey_glyph.audio.reactive import frame_to_render_params, render_pixel_frame
-from easey_glyph.mapping import resolve_mappings, apply_resolved_to_enh, apply_side_effects, get_param_ranges
-from easey_glyph.render.pipeline import (
+from main.audio.features import analyze_file
+from main.audio.reactive import frame_to_render_params, render_pixel_frame
+from main.mapping import resolve_mappings, apply_resolved_to_enh, apply_side_effects, get_param_ranges
+from main.render.pipeline import (
     EDGE_KERNELS,
     INTERP_METHODS,
     apply_grain,
@@ -31,12 +31,12 @@ from easey_glyph.render.pipeline import (
     scale2x,
     slerp,
 )
-from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
-from easey_glyph.midi.input import MIDIInput
-from easey_glyph.midi.mapping import MIDIMapping
-from easey_glyph.server.state import AudioMapping, PresetSnapshot, ServerState
-from easey_glyph.audio.frame import AudioFrame
-from easey_glyph.spotify.client import SpotifyClient
+from main.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
+from main.midi.input import MIDIInput
+from main.midi.mapping import MIDIMapping
+from main.server.state import AudioMapping, PresetSnapshot, ServerState
+from main.audio.frame import AudioFrame
+from main.spotify.client import SpotifyClient
 
 import numpy as np
 import torch
@@ -255,7 +255,7 @@ async def _on_startup():
         _spotify_client = SpotifyClient()
     # No-model mode: start a standalone audio capture for live features
     if state is None:
-        from easey_glyph.audio.capture import AudioCapture
+        from main.audio.capture import AudioCapture
         _demo_capture = AudioCapture()
         if not _demo_capture.start():
             print("Audio_2_Visual: no audio device — features stay at zero.")
@@ -556,9 +556,9 @@ async def api_model_load_runtime(request: Request):
 
 def _do_load_model_runtime(path: Path):
     import torch as _torch
-    from easey_glyph.audio.capture import AudioCapture as _AC
-    from easey_glyph.render.pipeline import load_model as _lm
-    from easey_glyph.server.state import ServerState as _SS
+    from main.audio.capture import AudioCapture as _AC
+    from main.render.pipeline import load_model as _lm
+    from main.server.state import ServerState as _SS
 
     if _torch.cuda.is_available():
         device = _torch.device("cuda")
@@ -754,7 +754,7 @@ async def serve_audio(filename: str):
 async def upload_img2img(file: UploadFile):
     """Receive a source image, encode to glyph grid, store for img2img generation."""
     import numpy as np
-    from easey_glyph.glyph.converter import image_to_glyph_grid
+    from main.glyph.converter import image_to_glyph_grid
 
     data = await file.read()
     img = Image.open(io.BytesIO(data)).convert("RGB").resize((256, 256), Image.LANCZOS)
@@ -812,7 +812,7 @@ async def spotify_current():
 @app.get("/api/spotify/config")
 async def spotify_config():
     """Debug endpoint — shows the redirect_uri the server is using right now."""
-    from easey_glyph.spotify.client import CLIENT_ID, _redirect_uri
+    from main.spotify.client import CLIENT_ID, _redirect_uri
     return {
         "client_id_set": bool(CLIENT_ID),
         "redirect_uri": _redirect_uri(),
@@ -998,7 +998,7 @@ async def _shared_render_loop():
     while True:
         # No-model mode: send audio-only meta from demo capture
         if state is None:
-            from easey_glyph.audio.frame import AudioFrame as _AF
+            from main.audio.frame import AudioFrame as _AF
             af = _demo_capture.latest_frame if _demo_capture else _AF()
             _latest_frame = None
             _latest_meta_json = json.dumps({
@@ -1128,7 +1128,7 @@ def _apply_mappings_pure(enh, mappings, audio_frame, edge_mode_selected):
 
 def _resolve_preset_snapshot(data: dict) -> PresetSnapshot:
     """Build a PresetSnapshot from client-sent resolved preset data."""
-    from easey_glyph.render.pipeline import EnhancementParams
+    from main.render.pipeline import EnhancementParams
 
     params = data.get("params", {})
     enh = EnhancementParams(
@@ -1541,7 +1541,7 @@ def _swap_checkpoint_sync(abs_path: Path) -> None:
     global _rt_future, _pending_grid, _pending_is_evolution, _rt_pending_is_evolution
     global _camera_gen_future, _camera_result_grid, _camera_prev_grid
 
-    from easey_glyph.render.pipeline import GridPool, load_model
+    from main.render.pipeline import GridPool, load_model
 
     if _rt_future is not None:
         _rt_future.cancel()
@@ -2018,7 +2018,7 @@ def _process_camera_frame(jpeg_bytes: bytes):
     """Decode JPEG, encode to glyph grid. Runs in thread pool."""
     global _camera_frames_encoded
     try:
-        from easey_glyph.glyph.converter import image_to_glyph_grid
+        from main.glyph.converter import image_to_glyph_grid
         img = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB").resize((256, 256), Image.LANCZOS)
         masks, embeddings = state.ensure_glyph_resources()
         grid, _ = image_to_glyph_grid(np.array(img), masks, embeddings)

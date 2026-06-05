@@ -1,4 +1,4 @@
-"""Audio-reactive parameter mapping for Braille rendering.
+﻿"""Audio-reactive parameter mapping for Braille rendering.
 
 Maps AudioFrame features to visual parameters per frame.
 """
@@ -110,7 +110,7 @@ def render_braille_frame(
     Returns:
         [H, W, 4] uint8 RGBA image.
     """
-    from easey_glyph.glyph.converter import render_glyph_grid_braille
+    from main.glyph.converter import render_glyph_grid_braille
 
     grid = _apply_brightness(grid, params.fg_brightness)
 

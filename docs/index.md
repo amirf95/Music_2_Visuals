@@ -1,4 +1,4 @@
----
+﻿---
 layout: default
 title: Pipeline Walkthrough
 ---
@@ -110,7 +110,7 @@ uv run scripts/train_superres.py \
 Launch the live server and connect it to your audio:
 
 ```bash
-uv run python -m easey_glyph \
+uv run python -m main \
   --checkpoint training-runs/my-art/final.pt \
   --superres training-runs/superres-my-art/final.pt
 ```
@@ -153,7 +153,7 @@ uv run scripts/train_superres.py \
 # -> training-runs/superres-my-art/
 
 # 4. Launch the live server
-uv run python -m easey_glyph \
+uv run python -m main \
   --checkpoint training-runs/my-art/final.pt \
   --superres training-runs/superres-my-art/final.pt
 

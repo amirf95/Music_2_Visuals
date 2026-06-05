@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 setlocal
 cd /d "%~dp0"
 
@@ -12,5 +12,5 @@ echo Audio_2_Visual — shader demo + live audio
 echo Models in models/ will appear in the panel (C - AI Model).
 echo Opens http://localhost:8420 in your browser after the server starts.
 echo.
-uv run python -m easey_glyph
+uv run python -m main
 pause

@@ -1,10 +1,10 @@
-"""NDI video output sender using cyndilib."""
+﻿"""NDI video output sender using cyndilib."""
 
 from fractions import Fraction
 
 import numpy as np
 
-from easey_glyph.output import VideoOutputSender
+from main.output import VideoOutputSender
 
 from cyndilib.sender import Sender
 from cyndilib.video_frame import VideoSendFrame

@@ -1,4 +1,4 @@
-# EASEy-GLYPH — Project Documentation Index
+﻿# EASEy-GLYPH — Project Documentation Index
 
 **Real-Time Audio-Driven Visual Generation System**
 Emir Fenina · Final Year Project · Near East University · 2025–2026
@@ -61,10 +61,10 @@ Run `python resources/diagrams/generate_diagrams.py` to regenerate all PNGs.
 
 ```bash
 # Demo mode (no AI model needed — shader only)
-uv run python -m easey_glyph
+uv run python -m main
 
 # Full mode with AI model
-uv run python -m easey_glyph --checkpoint models/easey-glyph-flow-abstract-v2.safetensors
+uv run python -m main --checkpoint models/easey-glyph-flow-abstract-v2.safetensors
 ```
 
 Open **http://localhost:8420** in any WebGL2-capable browser.

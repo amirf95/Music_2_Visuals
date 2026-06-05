@@ -1,12 +1,12 @@
-"""Audio_2_Visual — Emir Fenina.
+﻿"""Audio_2_Visual — Emir Fenina.
 
 Default (no --checkpoint): lightweight server — live mic/line-in → WebSocket → WebGL shader only.
 
 With --checkpoint: full glyph generation console (legacy UI in full_app.html).
 
 Usage:
-    uv run python -m easey_glyph
-    uv run python -m easey_glyph --checkpoint path/to/model.pt
+    uv run python -m main
+    uv run python -m main --checkpoint path/to/model.pt
 """
 
 import argparse
@@ -73,7 +73,7 @@ def _ssl_kwargs(args: argparse.Namespace) -> dict:
 
 def _run_demo_only(args: argparse.Namespace) -> None:
     """Full server without a pre-loaded checkpoint — user picks model from the UI."""
-    from easey_glyph.server.app import app, set_shell_flags
+    from main.server.app import app, set_shell_flags
 
     import uvicorn
 
@@ -124,7 +124,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
         torch.set_float32_matmul_precision("high")
         torch.backends.cudnn.benchmark = True
 
-    from easey_glyph.render.pipeline import load_model
+    from main.render.pipeline import load_model
 
     model, model_cfg = load_model(args.checkpoint, device)
 
@@ -137,7 +137,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
 
     superres_model = None
     if args.superres:
-        from easey_glyph.model.superres import load_superres
+        from main.model.superres import load_superres
 
         superres_model = load_superres(args.superres, device)
         if device.type == "cuda":
@@ -147,7 +147,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
     coreml_model = None
     coreml_superres = None
     if args.coreml_unet or args.coreml_superres:
-        from easey_glyph.model.coreml_backend import CoreMLFlowModel, CoreMLSuperRes
+        from main.model.coreml_backend import CoreMLFlowModel, CoreMLSuperRes
 
         if args.coreml_unet:
             coreml_model = CoreMLFlowModel(args.coreml_unet)
@@ -156,7 +156,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
             coreml_superres = CoreMLSuperRes(args.coreml_superres)
             print(f"CoreML SuperRes: {args.coreml_superres}")
 
-    from easey_glyph.server.state import ServerState
+    from main.server.state import ServerState
 
     ck_name = Path(args.checkpoint).name
 
@@ -186,7 +186,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
 
     state.start()
 
-    from easey_glyph.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
+    from main.output import HAS_NDI, HAS_SYPHON, HAS_SPOUT
 
     if args.ndi:
         if HAS_NDI:
@@ -222,7 +222,7 @@ def _run_full_server(args: argparse.Namespace) -> None:
             senders.append("Recording")
         print(f"  Active outputs: {', '.join(senders)}")
 
-    from easey_glyph.server.app import app, set_shell_flags, set_state
+    from main.server.app import app, set_shell_flags, set_state
 
     models_dir = Path(args.models_dir).resolve() if args.models_dir else Path("models").resolve()
     set_shell_flags(args.audio_visual, models_dir if models_dir.is_dir() else None)
@@ -354,7 +354,7 @@ def main() -> None:
 
     if args.debug_beat:
         logging.basicConfig(level=logging.WARNING, format="%(message)s")
-        logging.getLogger("easey_glyph.audio.beat").setLevel(logging.DEBUG)
+        logging.getLogger("main.audio.beat").setLevel(logging.DEBUG)
 
     if args.checkpoint is None:
         _run_demo_only(args)

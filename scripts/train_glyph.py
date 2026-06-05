@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Train EASEy-GLYPH on preprocessed glyph grids using vanilla flow matching.
 
 Usage:
@@ -80,10 +80,10 @@ class AudioConditioningGenerator:
         return self.labels[indices]
 
 
-from easey_glyph.model.unet import FlowUNet
-from easey_glyph.training.dataset import GlyphDataset
-from easey_glyph.training.ema import ema_update
-from easey_glyph.training.smooth_reg import smooth_regularization
+from main.model.unet import FlowUNet
+from main.training.dataset import GlyphDataset
+from main.training.ema import ema_update
+from main.training.smooth_reg import smooth_regularization
 
 
 def derive_outdir(data_path: str) -> str:
@@ -160,7 +160,7 @@ def save_snapshot(
     steps: int = 50,
 ):
     """Generate samples and render as glyph art PNGs."""
-    from easey_glyph.glyph.converter import render_glyph_grid
+    from main.glyph.converter import render_glyph_grid
 
     raw = model
     if hasattr(raw, '_orig_mod'):
@@ -267,8 +267,8 @@ def train(args):
         (outdir / "snapshots").mkdir(exist_ok=True)
 
     # Load glyph atlas + embeddings (for snapshot rendering)
-    from easey_glyph.glyph.rasterizer import build_glyph_atlas
-    from easey_glyph.glyph.embedding import compute_embeddings
+    from main.glyph.rasterizer import build_glyph_atlas
+    from main.glyph.embedding import compute_embeddings
 
     glyph_masks = build_glyph_atlas()        # [289, 8, 8]
     glyph_embeddings = compute_embeddings()  # [289, 8]

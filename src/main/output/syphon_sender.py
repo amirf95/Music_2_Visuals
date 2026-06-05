@@ -1,4 +1,4 @@
-"""Syphon video output sender (macOS only).
+﻿"""Syphon video output sender (macOS only).
 
 Shares frames with VJ apps (Resolume, VDMX, MadMapper, etc.) via Metal textures.
 Requires: uv pip install syphon-python
@@ -6,7 +6,7 @@ Requires: uv pip install syphon-python
 
 import numpy as np
 
-from easey_glyph.output import VideoOutputSender
+from main.output import VideoOutputSender
 
 import syphon
 from syphon.utils.raw import create_mtl_texture

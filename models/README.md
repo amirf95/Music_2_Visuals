@@ -1,4 +1,4 @@
----
+﻿---
 license: mit
 tags:
   - generative-art
@@ -123,11 +123,11 @@ uv run pip install huggingface-hub
 huggingface-cli download kevinraymond/easey-glyph --local-dir ./models
 
 # Run with realtime model (recommended for live performance)
-uv run python -m easey_glyph \
+uv run python -m main \
     --checkpoint models/easey-glyph-flow-abstract-v2-realtime.safetensors
 
 # Add optional super-resolution (trades fps for sharper output)
-uv run python -m easey_glyph \
+uv run python -m main \
     --checkpoint models/easey-glyph-flow-abstract-v2-realtime.safetensors \
     --superres models/easey-glyph-superres-abstract-v2.safetensors
 ```

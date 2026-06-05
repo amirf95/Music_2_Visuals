@@ -1,4 +1,4 @@
-"""Minimal FastAPI app: live audio features over WebSocket + static Audio_2_Visual UI.
+﻿"""Minimal FastAPI app: live audio features over WebSocket + static Audio_2_Visual UI.
 
 Supports runtime model loading via /api/model/load so no --checkpoint flag is needed.
 """
@@ -15,8 +15,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from easey_glyph.audio.capture import AudioCapture
-from easey_glyph.audio.frame import AudioFrame
+from main.audio.capture import AudioCapture
+from main.audio.frame import AudioFrame
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
 
@@ -58,8 +58,8 @@ def _do_load_model(path: Path):
     """Load checkpoint, create and start ServerState. Runs in thread-pool."""
     import torch
 
-    from easey_glyph.render.pipeline import load_model
-    from easey_glyph.server.state import ServerState
+    from main.render.pipeline import load_model
+    from main.server.state import ServerState
 
     if torch.cuda.is_available():
         device = torch.device("cuda")
@@ -93,7 +93,7 @@ def _preview_worker() -> None:
 
     global _preview_latest
 
-    from easey_glyph.audio.reactive import frame_to_render_params, render_pixel_frame
+    from main.audio.reactive import frame_to_render_params, render_pixel_frame
     from PIL import Image
 
     while True:
