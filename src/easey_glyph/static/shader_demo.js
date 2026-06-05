@@ -44,7 +44,7 @@ out vec4 fragColor;
 uniform float u_time;
 uniform float u_scroll;
 uniform vec2 u_resolution;
-uniform int u_visualMode;  // 0=Grid, 1=Bars, 2=Hybrid mix, 8=Glyph+Echo mix
+uniform int u_visualMode;  // 0=Grid, 1=Bars, 2=Hybrid mix, 8=Glyph+Echo mix, 16=AI Fullscreen
 uniform float u_bpm;       // 0–1 normalized (~60–180 BPM), drives hand / deck motion speed
 uniform sampler2D u_backgroundTex;  // Background image texture
 uniform sampler2D u_previewTex;      // Stable glyph preview
@@ -136,6 +136,27 @@ vec3 samplePreview(vec2 puv) {
   if (u_previewTransitioning == 0) return a;
   vec3 b = texture(u_previewTexNext, puv).rgb;
   return mix(a, b, clamp(u_previewCrossFade, 0.0, 1.0));
+}
+
+// Glitch-dissolve cross-fade for AI Fullscreen mode — block dissolve + chromatic split
+vec3 samplePreviewGlitch(vec2 uv) {
+  if (u_previewTransitioning == 0) return texture(u_previewTex, uv).rgb;
+  float t = clamp(u_previewCrossFade, 0.0, 1.0);
+  vec2 block = floor(uv / 0.07);
+  float blockNoise = fract(sin(dot(block, vec2(127.1, 311.7))) * 43758.5453);
+  float blockT = smoothstep(max(0.0, blockNoise - 0.25), min(1.0, blockNoise + 0.25), t);
+  float transient = t * (1.0 - t) * 4.0;
+  float bandNoise = fract(sin(floor(uv.y * 30.0) * 93.4 + u_onset_time * 500.0) * 43758.5453);
+  float gx = (bandNoise - 0.5) * transient * 0.03;
+  float chrom = transient * 0.008;
+  vec3 result;
+  result.r = mix(texture(u_previewTex,    uv + vec2(gx + chrom, 0.0)).r,
+                 texture(u_previewTexNext, uv + vec2(gx + chrom, 0.0)).r, blockT);
+  result.g = mix(texture(u_previewTex,    uv + vec2(gx, 0.0)).g,
+                 texture(u_previewTexNext, uv + vec2(gx, 0.0)).g, blockT);
+  result.b = mix(texture(u_previewTex,    uv + vec2(gx - chrom, 0.0)).b,
+                 texture(u_previewTexNext, uv + vec2(gx - chrom, 0.0)).b, blockT);
+  return result;
 }
 
 vec3 barFillGradient(float t, float hueOff) {
@@ -502,6 +523,62 @@ vec3 drawGlyphEchoMixMode(vec2 uv, vec3 bgColor, vec2 scrUV) {
   return mix(raw, echo, k);
 }
 
+// Mode 16: AI Fullscreen — AI image is the primary visual; audio reactive effects layered on top.
+// Falls back to fluid mode when no checkpoint is running (u_hasPreview == 0).
+vec3 drawAIFullscreenMode(vec2 uv, vec3 bgColor, vec2 scrUV) {
+  if (u_hasPreview == 0) {
+    return drawFluidMode(uv, bgColor, scrUV);
+  }
+  // Bass + onset drive a zoom pulse (pull in on beat)
+  float zoomPulse = 1.0 - u_bass * 0.06;
+  float onsetAge = u_time - u_onset_time;
+  if (onsetAge >= 0.0 && onsetAge < 0.25) {
+    float op = 1.0 - onsetAge / 0.25;
+    zoomPulse -= u_onset * op * op * 0.08;
+  }
+  zoomPulse = clamp(zoomPulse, 0.82, 1.0);
+  // Center zoom + flip Y for texture convention
+  vec2 puv = vec2(scrUV.x, 1.0 - scrUV.y);
+  puv = (puv - 0.5) * zoomPulse + 0.5;
+  // Scanline horizontal micro-displacement from ZCR
+  float scanOff = sin(puv.y * u_resolution.y * 0.4 + u_time * 45.0) * u_zcr * 0.004;
+  // Hard row-glitch on onset transient
+  float glitchRowOff = 0.0;
+  if (onsetAge >= 0.0 && onsetAge < 0.12 && u_onset > 0.3) {
+    float rowNoise = fract(sin(floor(puv.y * 35.0) * 127.1 + u_onset_time * 333.7) * 43758.5453);
+    glitchRowOff = (rowNoise - 0.5) * (1.0 - onsetAge / 0.12) * u_onset * 0.035;
+  }
+  puv = clamp(puv + vec2(scanOff + glitchRowOff, 0.0), 0.0, 1.0);
+  // Chromatic aberration from spectral flux + onset decay
+  float onsetDecay = max(0.0, 1.0 - onsetAge * 8.0);
+  float abAmt = 0.003 + u_flux * 0.015 + u_onset * 0.018 * onsetDecay;
+  vec3 g;
+  g.r = samplePreviewGlitch(puv + vec2( abAmt,  abAmt * 0.3)).r;
+  g.g = samplePreviewGlitch(puv).g;
+  g.b = samplePreviewGlitch(puv + vec2(-abAmt * 0.9, -abAmt * 0.5)).b;
+  // Audio reactive color grading
+  g.r *= 1.0 + u_bass * 0.30;
+  g.b *= 1.0 + u_treble * 0.28;
+  g   *= 0.7 + u_rms * 0.65;
+  // Beat-phase hue rotation
+  g = hueShift(g, u_phase * 0.6 + u_paletteHue * 0.05);
+  // Neon edge bloom: bright areas gain a hue-shifted halo
+  float lum = dot(g, vec3(0.2126, 0.7152, 0.0722));
+  float edge = max(0.0, lum - 0.55) * (0.6 + u_mid * 0.7);
+  g += hueShift(vec3(0.15, 0.55, 1.0), u_centroid * 0.8) * edge * 1.8;
+  // CRT scanline texture from ZCR
+  g *= 1.0 - (0.5 + 0.5 * sin(puv.y * u_resolution.y * 0.5)) * u_zcr * 0.12;
+  // Brief white flash on hard onset
+  if (onsetAge >= 0.0 && onsetAge < 0.06 && u_onset > 0.4) {
+    float fl = (1.0 - onsetAge / 0.06) * u_onset * 0.4;
+    g += vec3(fl * 0.7, fl * 0.5, fl * 0.9);
+  }
+  // Vignette to frame the image
+  vec2 vq = puv - 0.5;
+  g *= clamp(1.0 - dot(vq, vq) * 1.8, 0.0, 1.0);
+  return g;
+}
+
 // Rounded-rect SDF (half-extents b, corner radius r)
 float deckSdRoundBox(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b;
@@ -750,6 +827,8 @@ void main() {
     col = drawKaleidoscopeMode(uv, bgColor, v_uv);
   } else if (u_visualMode == 12) {
     col = drawLissajousMode(uv, bgColor);
+  } else if (u_visualMode == 16) {
+    col = drawAIFullscreenMode(uv, bgColor, v_uv);
   } else {
     // Default: Grid mode (u_visualMode == 0)
     
@@ -952,6 +1031,7 @@ void main() {
     this.previewTexNext = null;
     this._previewHasFirstFrame = false;
     this._previewFramePending = false;
+    this._pendingBitmap = null;
     this._previewTransitioning = false;
     this._previewTransitionT0 = 0;
     this._previewCrossFade = 0;
@@ -965,6 +1045,7 @@ void main() {
     this.beatSyncPalette = false;
     this.timerCycleModes = false;
     this._timerCycleNextAt = 0;
+    this._boundRender = this._render.bind(this);
 
     this._init();
   }
@@ -1354,36 +1435,72 @@ void main() {
         }
       }
 
-      var usePrev =
-        (this.visualMode === 0 || this.visualMode === 6 || this.visualMode === 8 || this.visualMode === 10) &&
-        previewCanvas &&
-        previewCanvas.width > 2 &&
-        previewCanvas.height > 2;
-
-      if (usePrev && this._previewFramePending) {
-        this._previewFramePending = false;
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      // Upload pending AI frame to GPU texture.
+      // KEY INVARIANT: never restart a cross-fade already in progress.
+      // Binary frames arrive at ~30 fps; without this guard every RAF
+      // resets _previewTransitionT0 so pcf never rises above ~0.01 and
+      // the art is frozen on the first frame forever.
+      if (this._pendingBitmap) {
+        var bmp = this._pendingBitmap;
+        this._pendingBitmap = null;
         if (!this._previewHasFirstFrame) {
+          // Seed the stable texture with the very first decoded frame.
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, this.previewTex);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, previewCanvas);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           this._previewHasFirstFrame = true;
-        } else {
+        } else if (!this._previewTransitioning) {
+          // Previous cross-fade done — start a new one to the latest frame.
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
           gl.activeTexture(gl.TEXTURE3);
           gl.bindTexture(gl.TEXTURE_2D, this.previewTexNext);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, previewCanvas);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           this._previewTransitioning = true;
           this._previewTransitionT0 = performance.now();
           this._previewCrossFade = 0;
         }
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        this._checkGlError("preview-upload", {
-          previewW: previewCanvas ? previewCanvas.width : 0,
-          previewH: previewCanvas ? previewCanvas.height : 0
-        });
+        // Always close: frees the decoded bitmap whether uploaded or discarded.
+        bmp.close();
+      } else if (this._previewFramePending && previewCanvas &&
+                 previewCanvas.width > 2 && previewCanvas.height > 2) {
+        // Canvas fallback (audio_visual.js calls notifyNewPreviewFrame instead
+        // of setPendingPreviewBitmap).  Same no-restart guard applies.
+        if (!this._previewHasFirstFrame) {
+          this._previewFramePending = false;
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, this.previewTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, previewCanvas);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          this._previewHasFirstFrame = true;
+        } else if (!this._previewTransitioning) {
+          // Consume the pending flag and start cross-fade to latest canvas content.
+          this._previewFramePending = false;
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, this.previewTexNext);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, previewCanvas);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          this._previewTransitioning = true;
+          this._previewTransitionT0 = performance.now();
+          this._previewCrossFade = 0;
+        }
+        // When transitioning: leave _previewFramePending = true so the flag
+        // immediately triggers the NEXT cross-fade once this one completes.
       }
 
-      if (usePrev && this._previewHasFirstFrame) {
+      // Gate preview uniforms only for modes that read u_previewTex in GLSL.
+      // Mode 16 (AI Fullscreen) was previously missing from this list — that was
+      // the root cause of the art not updating without a hard refresh.
+      var usePrev =
+        (this.visualMode === 0 || this.visualMode === 6 || this.visualMode === 8 ||
+         this.visualMode === 10 || this.visualMode === 16) &&
+        this._previewHasFirstFrame;
+
+      if (usePrev) {
         hasPreview = 1;
         trans = this._previewTransitioning ? 1 : 0;
         pcf = this._previewCrossFade;
@@ -1412,7 +1529,6 @@ void main() {
       }
 
       this._drawQuad();
-      this._checkGlError("pass-1-grid", { width: w, height: h, visualMode: this.visualMode });
 
       // --- Pass 2: Output → screen ---
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1423,7 +1539,6 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, this.fbos.main.tex);
       gl.uniform1i(ol.u_color, 0);
       this._drawQuad();
-      this._checkGlError("pass-2-output", { width: w, height: h });
 
       this._fpsFrameCount++;
       var fpsElapsed = timestamp - this._fpsT0;
@@ -1433,7 +1548,7 @@ void main() {
         this._fpsT0 = timestamp;
       }
 
-      this.rafId = requestAnimationFrame(this._render.bind(this));
+      this.rafId = requestAnimationFrame(this._boundRender);
     } catch (err) {
       console.error("[ShaderDemo][RenderCrash]", {
         message: err && err.message ? err.message : String(err),
@@ -1469,7 +1584,7 @@ void main() {
     this._fpsT0 = performance.now();
     this._fpsFrameCount = 0;
     this.fpsSmooth = 0;
-    this.rafId = requestAnimationFrame(this._render.bind(this));
+    this.rafId = requestAnimationFrame(this._boundRender);
   };
 
   ShaderDemo.prototype.stop = function () {
@@ -1516,6 +1631,16 @@ void main() {
   /** Call after a new glyph preview is drawn to #canvas (enables 1.5s cross-fade between AI frames). */
   ShaderDemo.prototype.notifyNewPreviewFrame = function () {
     this._previewFramePending = true;
+  };
+
+  /**
+   * Pass a decoded ImageBitmap for direct GPU texture upload on the next RAF tick.
+   * Preferred over notifyNewPreviewFrame — eliminates the intermediate 2D-canvas read.
+   * The bitmap is closed by ShaderDemo after texImage2D; caller must NOT close it.
+   */
+  ShaderDemo.prototype.setPendingPreviewBitmap = function (bitmap) {
+    if (this._pendingBitmap) this._pendingBitmap.close();
+    this._pendingBitmap = bitmap;
   };
 
   /** Smoothed WebGL frame rate (updated ~2×/s) for perf overlay. */

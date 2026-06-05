@@ -1,6 +1,6 @@
 """Minimal FastAPI app: live audio features over WebSocket + static Audio_2_Visual UI.
 
-No model, no glyph generation — only microphone/line-in analysis for the shader demo.
+Supports runtime model loading via /api/model/load so no --checkpoint flag is needed.
 """
 
 from __future__ import annotations
@@ -9,10 +9,11 @@ import asyncio
 import io
 import json
 import socket
+import threading
 from pathlib import Path
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from easey_glyph.audio.capture import AudioCapture
 from easey_glyph.audio.frame import AudioFrame
@@ -22,6 +23,106 @@ STATIC_DIR = Path(__file__).parent.parent / "static"
 app = FastAPI(title="Audio_2_Visual", description="Live audio → WebGL (Emir Fenina)")
 
 _capture: AudioCapture | None = None
+
+# ---------------------------------------------------------------------------
+# Runtime AI model state (None until user loads a checkpoint from the UI)
+# ---------------------------------------------------------------------------
+_ai_state = None          # ServerState | None
+_ai_state_lock = threading.Lock()
+_preview_latest: bytes | None = None
+_preview_lock = threading.Lock()
+_preview_thread: threading.Thread | None = None
+
+# Optional: scanned models directory (can be set before uvicorn.run)
+_models_dir: Path | None = None
+
+
+def set_models_dir(p: Path | None) -> None:
+    global _models_dir
+    _models_dir = p
+
+
+def _candidate_model_dirs() -> list[Path]:
+    """Return directories to scan for checkpoint files."""
+    dirs: list[Path] = []
+    if _models_dir and _models_dir.is_dir():
+        dirs.append(_models_dir)
+    for d in (Path.cwd() / "models", Path("models")):
+        resolved = d.resolve()
+        if d.is_dir() and all(x.resolve() != resolved for x in dirs):
+            dirs.append(d)
+    return dirs
+
+
+def _do_load_model(path: Path):
+    """Load checkpoint, create and start ServerState. Runs in thread-pool."""
+    import torch
+
+    from easey_glyph.render.pipeline import load_model
+    from easey_glyph.server.state import ServerState
+
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        torch.set_float32_matmul_precision("high")
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+
+    print(f"[AI Loader] Loading {path.name} on {device} …")
+    model, model_cfg = load_model(str(path), device)
+
+    new_state = ServerState(
+        model, model_cfg, device,
+        steps=8,
+        preview_size=512,
+        pool_size=32,
+        checkpoint_path=path.name,
+    )
+    # Share live audio capture
+    new_state.capture = _capture
+    new_state.mode = "live" if _capture is not None else "idle"
+    new_state.start()
+    print(f"[AI Loader] Ready — {path.name}")
+    return new_state
+
+
+def _preview_worker() -> None:
+    """Background thread: renders AI preview frames when a model is loaded."""
+    import time
+
+    global _preview_latest
+
+    from easey_glyph.audio.reactive import frame_to_render_params, render_pixel_frame
+    from PIL import Image
+
+    while True:
+        with _ai_state_lock:
+            s = _ai_state
+        if s is None:
+            time.sleep(0.1)
+            continue
+
+        s.try_seed_grids()
+        grid = s.current_grid
+        if grid is None:
+            time.sleep(0.05)
+            continue
+
+        try:
+            af = s.get_audio_frame()
+            params = frame_to_render_params(af)
+            arr = render_pixel_frame(grid, params)           # [32, 32, 4] RGBA uint8
+            img = Image.fromarray(arr, "RGBA")
+            img = img.resize((512, 512), Image.NEAREST)
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, format="JPEG", quality=80)
+            with _preview_lock:
+                _preview_latest = buf.getvalue()
+        except Exception as e:
+            print(f"[Preview worker] {e}")
+
+        time.sleep(1.0 / 30.0)  # ~30 fps preview
 
 
 def _meta_json(af: AudioFrame) -> str:
@@ -55,6 +156,8 @@ def _meta_json(af: AudioFrame) -> str:
         "ab_mode": False,
         "superres": False,
         "midi_active": False,
+        "has_model": _ai_state is not None,
+        "checkpoint_path": _ai_state.checkpoint_path if _ai_state is not None else None,
     }
     return json.dumps(meta)
 
@@ -145,6 +248,12 @@ async def shader_demo_page() -> HTMLResponse:
     return await index()
 
 
+@app.get("/full", response_class=HTMLResponse)
+async def full_console() -> HTMLResponse:
+    """In demo mode the main page IS the console — redirect there."""
+    return await index()
+
+
 @app.get("/jam", response_class=HTMLResponse)
 async def jam_page(request: Request) -> HTMLResponse:
     """Fullscreen shader demo for jam sessions — QR code injected inline."""
@@ -171,6 +280,73 @@ async def join_page(request: Request) -> HTMLResponse:
         html,
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
+
+
+@app.get("/api/model/list")
+async def api_model_list() -> JSONResponse:
+    """Return available checkpoint files + current load status."""
+    models = []
+    seen: set[str] = set()
+    for d in _candidate_model_dirs():
+        for f in sorted(d.iterdir()):
+            if f.suffix in (".pt", ".safetensors") and f.is_file():
+                key = str(f.resolve())
+                if key not in seen:
+                    seen.add(key)
+                    models.append({"name": f.name, "path": str(f.resolve())})
+    with _ai_state_lock:
+        s = _ai_state
+    return JSONResponse({
+        "models": models,
+        "loaded": s is not None,
+        "model_name": s.checkpoint_path if s else None,
+    })
+
+
+@app.get("/api/model/status")
+async def api_model_status() -> JSONResponse:
+    with _ai_state_lock:
+        s = _ai_state
+    return JSONResponse({
+        "loaded": s is not None,
+        "model_name": s.checkpoint_path if s else None,
+    })
+
+
+@app.post("/api/model/load")
+async def api_model_load(request: Request) -> JSONResponse:
+    """Load a checkpoint at runtime. Body: {"path": "/absolute/path/to/model.pt"}"""
+    global _ai_state, _preview_thread
+
+    data = await request.json()
+    raw_path = str(data.get("path", "")).strip()
+
+    if not raw_path or ".." in raw_path:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    p = Path(raw_path)
+    if not p.is_file() or p.suffix not in (".pt", ".safetensors"):
+        raise HTTPException(status_code=404, detail="Model file not found or unsupported format")
+
+    loop = asyncio.get_running_loop()
+    try:
+        new_state = await loop.run_in_executor(None, _do_load_model, p)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    with _ai_state_lock:
+        old = _ai_state
+        _ai_state = new_state
+    if old is not None:
+        try:
+            old.stop()
+        except Exception:
+            pass
+
+    if _preview_thread is None or not _preview_thread.is_alive():
+        _preview_thread = threading.Thread(target=_preview_worker, daemon=True, name="preview-worker")
+        _preview_thread.start()
+
+    return JSONResponse({"ok": True, "name": new_state.checkpoint_path})
 
 
 @app.get("/static/{path:path}")
@@ -221,6 +397,13 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 af = AudioFrame()
             else:
                 af = _capture.latest_frame
+
+            # Push preview bytes first when AI model is loaded
+            with _preview_lock:
+                frame_bytes = _preview_latest
+            if frame_bytes is not None:
+                await ws.send_bytes(frame_bytes)
+
             await ws.send_text(_meta_json(af))
     except WebSocketDisconnect:
         pass

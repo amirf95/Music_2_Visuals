@@ -53,7 +53,7 @@
       <button type="button" id="av-header-minimize" class="av-header-minimize-btn" title="Expand/collapse header (H)" aria-label="Expand header">+</button>
       <h1>Audio_2_Visual</h1>
       <p class="av-author">Emir Fenina</p>
-      <p class="av-tagline">Live audio drives the shader. <strong>Glyph AI</strong> only runs with <code>--checkpoint</code>: then use panel (<kbd>C</kbd>) → Visual mode <strong>Echo</strong> / <strong>Glyph (AI raw)</strong> / <strong>Deck &amp; robots</strong>, or <a href="/full">/full</a> for the full console.</p>
+      <p class="av-tagline">Live audio drives the shader. Load a <strong>Glyph AI</strong> model from the panel (<kbd>C</kbd> → <strong>AI Model</strong>) to enable Echo, AI Raw, and AI Fullscreen modes — no restart needed. Or launch with <code>--checkpoint</code> / open <a href="/full">/full</a> for the full console.</p>
       <div class="av-minimal-actions">
         <button type="button" id="btn-demo" class="demo-btn av-primary-btn" title="Start or pause (D)" aria-pressed="true">&#9670;</button>
         <a href="/full" class="av-full-console-btn" title="Open Full Console — all controls, presets, Spotify &amp; AI lyrics">
@@ -93,7 +93,7 @@
       <!-- 1. Preview (sticky, not collapsible) -->
       <div class="card card--preview" data-card="preview">
         <div class="canvas-wrap" id="canvas-wrap">
-          <canvas id="canvas" width="512" height="512"></canvas>
+          <canvas id="full-preview-canvas" width="512" height="512"></canvas>
           <div class="ab-labels hidden" id="ab-labels">
             <span class="ab-label ab-label--a" id="ab-label-a"></span>
             <span class="ab-label ab-label--b" id="ab-label-b"></span>

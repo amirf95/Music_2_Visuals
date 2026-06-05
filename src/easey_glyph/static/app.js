@@ -376,9 +376,16 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
       ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      if (shaderDemo && typeof shaderDemo.notifyNewPreviewFrame === "function") {
-        shaderDemo.notifyNewPreviewFrame();
+      // Pass the live ImageBitmap to the shader for direct GPU upload on the next RAF tick.
+      // This avoids re-reading pixels from the 2D canvas and keeps all modes (incl. 16) in sync.
+      // shader_demo.js takes ownership and closes the bitmap after texImage2D.
+      if (shaderDemo && typeof shaderDemo.setPendingPreviewBitmap === "function") {
+        shaderDemo.setPendingPreviewBitmap(bmp);
+      } else {
+        bmp.close();
+        if (shaderDemo && typeof shaderDemo.notifyNewPreviewFrame === "function") {
+          shaderDemo.notifyNewPreviewFrame();
+        }
       }
 
       // A/B labels — DOM overlay (updated only when names change)
@@ -3905,7 +3912,8 @@
     // callback page's window.close() is actually allowed by the browser.
     var connectBtn = document.getElementById("spotify-connect-btn");
     if (connectBtn) {
-      connectBtn.addEventListener("click", function () {
+      connectBtn.addEventListener("click", function (e) {
+        e.preventDefault();
         var w = 480, h = 720;
         var left = (window.screen.width - w) / 2;
         var top = (window.screen.height - h) / 2;

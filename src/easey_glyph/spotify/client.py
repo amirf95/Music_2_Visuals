@@ -46,8 +46,10 @@ def _load_dotenv() -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        # Always write so that a changed .env takes effect on reload.
-        os.environ[key.strip()] = val.strip()
+        v = val.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+            v = v[1:-1]
+        os.environ[key.strip()] = v
 
 
 _load_dotenv()

@@ -39,13 +39,6 @@
     var threeCanvas = document.getElementById("three-fx-canvas");
     var threeReady = !!(threeFx && threeFx.renderer);
     var showThree = !!(isThreeMode && threeReady && threeFxEnabled);
-    console.log("[Audio_2_Visual][ModeRouting]", {
-      isThreeMode: !!isThreeMode,
-      threeReady: threeReady,
-      threeFxEnabled: !!threeFxEnabled,
-      showThree: showThree,
-      currentVisualMode: currentVisualMode
-    });
     if (shaderCanvas) {
       shaderCanvas.style.opacity = showThree ? "0" : "1";
       shaderCanvas.classList.toggle("active", !showThree);
@@ -201,6 +194,7 @@
       "3D: Radial EQ",
       "Kaleidoscope",
       "Lissajous",
+      "AI Fullscreen",
     ];
     for (var m = 0; m < modes.length; m++) {
       var option = document.createElement("option");
@@ -450,19 +444,154 @@
           }
         }
         if (shaderDemo) {
-          // 0 => Grid, 1 => Bars, 2 => Hybrid mix, 3 => Glyph+Echo mix.
+          // 0 => Grid, 1 => Bars, 2 => Hybrid mix, 3 => Glyph+Echo mix, 16 => AI Fullscreen.
           var shaderMode = 0;
           if (val === 1) shaderMode = 1;
           else if (val === 2) shaderMode = 2;
           else if (val === 3) shaderMode = 8;
           else if (val === 14) shaderMode = 11;
           else if (val === 15) shaderMode = 12;
+          else if (val === 16) shaderMode = 16;
           shaderDemo.setVisualMode(shaderMode);
         }
         _setThreeModePresentation(false);
       }
       var btn = document.getElementById("demo-three-btn");
       if (btn) btn.classList.toggle("active", threeFxEnabled);
+    });
+
+    // ── AI Model loader ──────────────────────────────────────────────
+    var aiDetails = document.createElement("details");
+    aiDetails.className = "demo-panel-bg-details";
+    aiDetails.id = "demo-ai-model-details";
+    aiDetails.open = false;
+
+    var aiSummary = document.createElement("summary");
+    aiSummary.className = "demo-panel-bg-summary";
+    aiSummary.textContent = "AI Model";
+    aiDetails.appendChild(aiSummary);
+
+    var aiStatus = document.createElement("p");
+    aiStatus.id = "demo-ai-status";
+    aiStatus.className = "demo-panel-intro";
+    aiStatus.textContent = "No model loaded — visuals use procedural shaders only.";
+    aiDetails.appendChild(aiStatus);
+
+    var aiSelectRow = document.createElement("div");
+    aiSelectRow.className = "demo-panel-row demo-panel-row--visual-mode";
+
+    var aiSelectLabel = document.createElement("span");
+    aiSelectLabel.className = "demo-panel-label";
+    aiSelectLabel.textContent = "Checkpoint";
+
+    var aiSelect = document.createElement("select");
+    aiSelect.id = "demo-ai-select";
+    aiSelect.className = "demo-visual-select";
+    var aiPlaceholder = document.createElement("option");
+    aiPlaceholder.value = "";
+    aiPlaceholder.textContent = "Scanning…";
+    aiSelect.appendChild(aiPlaceholder);
+
+    aiSelectRow.appendChild(aiSelectLabel);
+    aiSelectRow.appendChild(aiSelect);
+    aiDetails.appendChild(aiSelectRow);
+
+    var aiPathRow = document.createElement("div");
+    aiPathRow.className = "demo-panel-row demo-panel-row--visual-mode";
+    var aiPathLabel = document.createElement("span");
+    aiPathLabel.className = "demo-panel-label";
+    aiPathLabel.textContent = "Or path";
+    var aiPathInput = document.createElement("input");
+    aiPathInput.type = "text";
+    aiPathInput.id = "demo-ai-path";
+    aiPathInput.className = "demo-visual-select";
+    aiPathInput.placeholder = "C:\\models\\my_model.pt";
+    aiPathRow.appendChild(aiPathLabel);
+    aiPathRow.appendChild(aiPathInput);
+    aiDetails.appendChild(aiPathRow);
+
+    var aiLoadRow = document.createElement("div");
+    aiLoadRow.className = "demo-panel-row";
+    var aiLoadBtn = document.createElement("button");
+    aiLoadBtn.type = "button";
+    aiLoadBtn.id = "demo-ai-load-btn";
+    aiLoadBtn.className = "demo-panel-collapse-btn";
+    aiLoadBtn.textContent = "Load Model";
+    aiLoadBtn.style.cssText = "margin-left:auto;padding:4px 10px;cursor:pointer;";
+    aiLoadRow.appendChild(aiLoadBtn);
+    aiDetails.appendChild(aiLoadRow);
+
+    panel.appendChild(aiDetails);
+
+    // Fetch model list from backend
+    function _fetchModelList() {
+      fetch("/api/model/list")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          while (aiSelect.options.length) aiSelect.remove(0);
+          var none = document.createElement("option");
+          none.value = "";
+          none.textContent = data.models.length ? "— pick a file —" : "No .pt files found in models/";
+          aiSelect.appendChild(none);
+          data.models.forEach(function (m) {
+            var opt = document.createElement("option");
+            opt.value = m.path;
+            opt.textContent = m.name;
+            aiSelect.appendChild(opt);
+          });
+          if (data.loaded && data.model_name) {
+            aiStatus.textContent = "Loaded: " + data.model_name;
+            aiStatus.style.color = "#00ffaa";
+            // Pre-select it in the dropdown if present
+            for (var i = 0; i < aiSelect.options.length; i++) {
+              if (aiSelect.options[i].textContent === data.model_name) {
+                aiSelect.value = aiSelect.options[i].value;
+                break;
+              }
+            }
+          }
+        })
+        .catch(function () {});
+    }
+    _fetchModelList();
+
+    aiDetails.addEventListener("toggle", function () {
+      if (aiDetails.open) _fetchModelList();
+    });
+
+    aiLoadBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var path = aiPathInput.value.trim() || aiSelect.value;
+      if (!path) { aiStatus.textContent = "Pick a file or enter a path first."; return; }
+      aiLoadBtn.disabled = true;
+      aiLoadBtn.textContent = "Loading…";
+      aiStatus.textContent = "Loading model, please wait…";
+      aiStatus.style.color = "#48d5ff";
+      fetch("/api/model/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: path }),
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.ok) {
+            aiStatus.textContent = "Loaded: " + data.name;
+            aiStatus.style.color = "#00ffaa";
+            aiDetails.open = false;
+          } else {
+            aiStatus.textContent = "Error: " + (data.detail || "unknown error");
+            aiStatus.style.color = "#ff57cc";
+          }
+        })
+        .catch(function (err) {
+          aiStatus.textContent = "Request failed: " + err;
+          aiStatus.style.color = "#ff57cc";
+        })
+        .finally(function () {
+          aiLoadBtn.disabled = false;
+          aiLoadBtn.textContent = "Load Model";
+        });
     });
 
     panel.addEventListener("mousedown", function (e) {
@@ -589,10 +718,10 @@
     hud.classList.add("active");
     btn.classList.add("active");
     shaderDemo._syncVisualModeSelect();
-    if (currentVisualMode < 11) {
+    if (currentVisualMode < 4 || currentVisualMode > 13) {
       shaderDemo.start();
     }
-    _setThreeModePresentation(currentVisualMode >= 4);
+    _setThreeModePresentation(currentVisualMode >= 4 && currentVisualMode <= 13);
     _resetDemoHudTimer();
   }
 
@@ -824,9 +953,16 @@
           glyphPreviewCtx.clearRect(0, 0, glyphPreviewCanvas.width, glyphPreviewCanvas.height);
         }
         glyphPreviewCtx.drawImage(bmp, 0, 0);
-        bmp.close();
-        if (shaderDemo && typeof shaderDemo.notifyNewPreviewFrame === "function") {
-          shaderDemo.notifyNewPreviewFrame();
+        // Pass the live ImageBitmap directly to the shader (same path as app.js).
+        // This avoids the canvas read-back race and keeps the demo page in sync.
+        // shader_demo.js takes ownership and closes the bitmap after texImage2D.
+        if (shaderDemo && typeof shaderDemo.setPendingPreviewBitmap === "function") {
+          shaderDemo.setPendingPreviewBitmap(bmp);
+        } else {
+          bmp.close();
+          if (shaderDemo && typeof shaderDemo.notifyNewPreviewFrame === "function") {
+            shaderDemo.notifyNewPreviewFrame();
+          }
         }
       })
       .catch(function (e) {
@@ -844,13 +980,14 @@
     el.className = "demo-shell-hint av-shell-hint-ai";
 
     if (parsed.minimal === true) {
+      // Hide the Full Console button — it has no separate backend in demo mode
+      var fullBtn = document.querySelector(".av-full-console-btn");
+      if (fullBtn) fullBtn.style.display = "none";
+
       el.innerHTML =
-        "<strong>No glyph AI on this server.</strong> You started the <em>shader-only</em> demo " +
-        "(<code>uv run python -m easey_glyph</code> with no <code>--checkpoint</code>). " +
-        "To run the model: from the repo root use <code>run-audio-visual.cmd</code> or " +
-        "<code>uv run python -m easey_glyph --checkpoint models/&lt;checkpoint&gt;.safetensors --audio-visual</code>. " +
-        "Then set Visual mode to <strong>Echo</strong>, <strong>Glyph (AI raw)</strong>, or <strong>Deck &amp; robots</strong>. " +
-        "Full console: <a href=\"/full\">/full</a>";
+        "<strong>AI model not loaded yet.</strong> Open the effects panel (<kbd>C</kbd>), " +
+        "scroll to <strong>AI Model</strong>, pick a checkpoint from the dropdown and click <strong>Load Model</strong>. " +
+        "Then switch Visual Mode to <strong>AI Fullscreen</strong>, <strong>Glyph AI Echo</strong>, or <strong>Glyph (AI raw)</strong>.";
       document.body.appendChild(el);
       return;
     }

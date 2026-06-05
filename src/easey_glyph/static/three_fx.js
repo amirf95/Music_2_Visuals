@@ -35,8 +35,6 @@
     this._voiceHistory = [];
     this._pulseLight = null;
     this._ambient = null;
-    this._lastDebugAt = 0;
-    this._lastPresetLogged = "";
     this._warnedMissingThree = false;
     this._warnedInitFailure = false;
 
@@ -215,26 +213,6 @@
     return true;
   };
 
-  ThreeFxLayer.prototype._logFrameDebug = function (t, f) {
-    var now = performance.now();
-    var presetChanged = this._lastPresetLogged !== this.preset;
-    if (!presetChanged && (now - this._lastDebugAt) < 2000) return;
-    this._lastDebugAt = now;
-    this._lastPresetLogged = this.preset;
-    console.log("[ThreeFx][Frame]", {
-      preset: this.preset,
-      enabled: this.enabled,
-      running: this.running,
-      cinematicMode: this.cinematicMode,
-      time: Number(t.toFixed(3)),
-      bass: clamp01(f.bass),
-      mid: clamp01(f.mid),
-      treble: clamp01(f.treble),
-      rms: clamp01(f.rms),
-      onset: clamp01(f.onset_strength),
-      flux: clamp01(f.spectral_flux)
-    });
-  };
 
   ThreeFxLayer.prototype._buildVoiceGrid = function () {
     var THREE = window.THREE;
@@ -1060,14 +1038,6 @@
                                  (n === "wavemesh") ? 1.8 :
                                  (n === "radial")   ? 1.5 : 1.2;
     }
-    console.log("[ThreeFx][Preset]", {
-      preset: n,
-      ringVisible: !!(this._ring && this._ring.visible),
-      anomalyVisible: !!(this._anomaly && this._anomaly.visible),
-      anomalyGlowVisible: !!(this._anomalyGlow && this._anomalyGlow.visible),
-      barsVisible: !!(this._barsGroup && this._barsGroup.visible),
-      voiceGridVisible: !!(this._voiceGrid && this._voiceGrid.visible)
-    });
   };
 
   ThreeFxLayer.prototype.getPreset = function () {
@@ -1108,7 +1078,7 @@
       var phase = clamp01(f.beat_phase);
       var flux = clamp01(f.spectral_flux);
       var band = clamp01(f.spectral_bandwidth);
-      this._logFrameDebug(t, f);
+      this._onsetCooldown = (this._onsetCooldown || 0) - 0.016;
 
       if (this.preset === "threeaudio") {
         if (!this._voiceHistory.length || !this._voiceHistory[0] || !this._voiceHistory[0].length) {
@@ -1257,7 +1227,6 @@
       }
 
       // Beat explosion: fire on onset spike, gated by cooldown
-      this._onsetCooldown = (this._onsetCooldown || 0) - 0.016;
       var onsetSpike = onset > 0.45 && onset > this._lastOnsetLevel + 0.08 && this._onsetCooldown <= 0;
       if (onsetSpike) {
         this._triggerExplosion(onset, phase);
@@ -1398,6 +1367,7 @@
       this._ambient.intensity = 0.14 + rms * 0.45;
       this.camera.position.z += (2.0 - this.camera.position.z) * 0.05;
       this.camera.position.y += (0.3 - this.camera.position.y) * 0.05;
+      this.camera.lookAt(0, 0.3, -10);
       } else if (this.preset === "lorenz") {
       // Lorenz strange attractor — audio warps rotation and brightness
       this._group.rotation.set(0, 0, 0);
@@ -1516,6 +1486,7 @@
       this.camera.position.z += (5.5 - this.camera.position.z) * 0.04;
       this.camera.position.y += (2.0 - this.camera.position.y) * 0.04;
       this.camera.position.x += (0.0 - this.camera.position.x) * 0.04;
+      this.camera.lookAt(0, 0, 0);
       }
 
       // Step electric arcs (l1ve only, but step fade always)

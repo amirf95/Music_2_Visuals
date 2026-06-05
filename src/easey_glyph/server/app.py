@@ -77,8 +77,11 @@ def _resolved_audio_file(filename: str) -> Path | None:
 
 app = FastAPI(title="Audio_2_Visual")
 
-# Global state — set by __main__.py before starting uvicorn
+# Global state — set by __main__.py before starting uvicorn (None = no-model / demo mode)
 state: ServerState | None = None
+
+# Standalone audio capture used in no-model mode (state is None)
+_demo_capture = None   # AudioCapture | None
 
 # Connection registry for multi-client sync
 _connections: dict[WebSocket, asyncio.Queue] = {}
@@ -246,12 +249,16 @@ def set_shell_flags(audio_visual: bool, models_dir: Path | None) -> None:
 
 @app.on_event("startup")
 async def _on_startup():
-    global _frame_cond, _spotify_client
+    global _frame_cond, _spotify_client, _demo_capture
     _frame_cond = asyncio.Condition()
-    # Instantiate Spotify client up-front so /api/spotify/auth never 503s
-    # in the brief window before the poll loop's first iteration.
     if _spotify_client is None:
         _spotify_client = SpotifyClient()
+    # No-model mode: start a standalone audio capture for live features
+    if state is None:
+        from easey_glyph.audio.capture import AudioCapture
+        _demo_capture = AudioCapture()
+        if not _demo_capture.start():
+            print("Audio_2_Visual: no audio device — features stay at zero.")
     asyncio.create_task(_shared_render_loop())
     asyncio.create_task(_spotify_poll_loop())
 
@@ -297,6 +304,31 @@ def _get_param_value(key: str):
 
 def _build_state_snapshot() -> dict:
     """Build full state snapshot for init_state message."""
+    if state is None:
+        return {
+            "type": "init_state",
+            "params": {},
+            "morph_mode": "ambient",
+            "gen_mode": "pool",
+            "audio_mode": "live",
+            "mappings": {},
+            "target_fps": 60,
+            "preview_fraction": 1.0,
+            "preview_size": [512, 512],
+            "active_preset": "Default",
+            "pool_ready": False,
+            "audio_filename": None,
+            "source_mode": "none",
+            "ab_enabled": False,
+            "ab_preset_a": "",
+            "ab_preset_b": "",
+            "shell": "full",
+            "checkpoint_path": None,
+            "minimal": True,
+            "mood_bridge": None,
+            "ai_health": "ok",
+            "last_rt_error": None,
+        }
     enh = state.enh
     params = {
         "fg_brightness": enh.fg_brightness,
@@ -441,6 +473,123 @@ async def api_flow_models():
         label = short.replace("-", " ").title()
         models.append({"id": p.name, "label": label, "path": p.name})
     return {"models": models}
+
+
+@app.get("/api/model/list")
+async def api_model_list_runtime():
+    """List available checkpoint files for runtime model loading."""
+    from fastapi.responses import JSONResponse as _JR
+    models = []
+    dirs = []
+    if MODELS_DIR and MODELS_DIR.is_dir():
+        dirs.append(MODELS_DIR)
+    for d in (Path.cwd() / "models", Path("models")):
+        r = d.resolve()
+        if d.is_dir() and all(x.resolve() != r for x in dirs):
+            dirs.append(d)
+    seen: set[str] = set()
+    for d in dirs:
+        for f in sorted(d.iterdir()):
+            if f.suffix in (".pt", ".safetensors") and f.is_file():
+                key = str(f.resolve())
+                if key not in seen:
+                    seen.add(key)
+                    models.append({"name": f.name, "path": str(f.resolve())})
+    return _JR({
+        "models": models,
+        "loaded": state is not None,
+        "model_name": getattr(state, "checkpoint_path", None),
+    })
+
+
+@app.get("/api/model/status")
+async def api_model_status_runtime():
+    from fastapi.responses import JSONResponse as _JR
+    return _JR({
+        "loaded": state is not None,
+        "model_name": getattr(state, "checkpoint_path", None),
+    })
+
+
+@app.post("/api/model/load")
+async def api_model_load_runtime(request: Request):
+    """Load a checkpoint at runtime without restarting the server."""
+    global state, _demo_capture
+    from fastapi.responses import JSONResponse as _JR
+
+    data = await request.json()
+    raw_path = str(data.get("path", "")).strip()
+    if not raw_path or ".." in raw_path:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    p = Path(raw_path)
+    if not p.is_file() or p.suffix not in (".pt", ".safetensors"):
+        raise HTTPException(status_code=404, detail="File not found or unsupported format")
+
+    loop = asyncio.get_running_loop()
+    try:
+        new_state = await loop.run_in_executor(None, _do_load_model_runtime, p)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    old = state
+    # Reset render-loop globals so stale pending grids from before model load don't interfere
+    global _rt_future, _pending_grid
+    _rt_future = None
+    _pending_grid = None
+
+    state = new_state
+    if old is not None:
+        try:
+            old.stop()
+        except Exception:
+            pass
+    # Demo capture no longer needed — new state has its own AudioCapture
+    if _demo_capture is not None:
+        try:
+            _demo_capture.stop()
+        except Exception:
+            pass
+        _demo_capture = None
+
+    return _JR({"ok": True, "name": new_state.checkpoint_path})
+
+
+def _do_load_model_runtime(path: Path):
+    import torch as _torch
+    from easey_glyph.audio.capture import AudioCapture as _AC
+    from easey_glyph.render.pipeline import load_model as _lm
+    from easey_glyph.server.state import ServerState as _SS
+
+    if _torch.cuda.is_available():
+        device = _torch.device("cuda")
+        _torch.set_float32_matmul_precision("high")
+    elif hasattr(_torch.backends, "mps") and _torch.backends.mps.is_available():
+        device = _torch.device("mps")
+    else:
+        device = _torch.device("cpu")
+
+    print(f"[AI Loader] Loading {path.name} on {device} …")
+    model, model_cfg = _lm(str(path), device)
+    # preview_size=256: 4× smaller JPEG than 512 → far less WebSocket bandwidth
+    # pool_size=12: fewer background inferences competing with the render loop at startup
+    s = _SS(model, model_cfg, device, steps=8, preview_size=256, pool_size=12,
+             checkpoint_path=path.name)
+    # 30fps render loop: halves server CPU pressure and gives the asyncio event loop
+    # twice as much breathing room to handle HTTP/WS messages without lag.
+    s.target_fps = 30.0
+    # quality=65 at 256px is visually indistinguishable from q=80 but ~30% smaller binary frames
+    s.preview_jpeg_quality = 65
+    cap = _AC()
+    if cap.start():
+        s.capture = cap
+        s.mode = "live"
+        print(f"[AI Loader] Audio capture started for live mode")
+    else:
+        s.mode = "idle"
+        print(f"[AI Loader] Warning: audio capture failed — using idle mode")
+    s.start()
+    print(f"[AI Loader] Ready — {path.name}")
+    return s
 
 
 @app.get("/shader-demo", response_class=HTMLResponse)
@@ -847,6 +996,37 @@ async def _shared_render_loop():
     frame_idx = 0
 
     while True:
+        # No-model mode: send audio-only meta from demo capture
+        if state is None:
+            from easey_glyph.audio.frame import AudioFrame as _AF
+            af = _demo_capture.latest_frame if _demo_capture else _AF()
+            _latest_frame = None
+            _latest_meta_json = json.dumps({
+                "bpm": round(af.bpm, 1), "is_beat": af.is_beat, "rms": round(af.rms, 3),
+                "pool": 0, "pool_target": 0, "pool_ready": False,
+                "mode": "live", "morph": "ambient", "gen_mode": "pool",
+                "features": {
+                    "bass": round(af.bass, 3), "mid": round(af.mid, 3),
+                    "treble": round(af.treble, 3), "rms": round(af.rms, 3),
+                    "beat_phase": round(af.beat_phase, 3),
+                    "onset_strength": round(af.onset_strength, 3),
+                    "spectral_centroid": round(af.spectral_centroid, 3),
+                    "spectral_flux": round(af.spectral_flux, 3),
+                    "spectral_flatness": round(af.spectral_flatness, 3),
+                    "spectral_rolloff": round(af.spectral_rolloff, 3),
+                    "spectral_bandwidth": round(af.spectral_bandwidth, 3),
+                    "zero_crossing_rate": round(af.zero_crossing_rate, 3),
+                },
+                "mapped": {}, "preview_format": "jpeg", "preview_fraction": 1.0,
+                "ab_mode": False, "superres": False, "midi_active": False,
+                "has_model": False, "checkpoint_path": None,
+            })
+            _frame_counter += 1
+            async with _frame_cond:
+                _frame_cond.notify_all()
+            await asyncio.sleep(1.0 / 60.0)
+            continue
+
         target_dt = 1.0 / state.target_fps
         t0 = time.monotonic()
 
@@ -1731,7 +1911,8 @@ def _render_one_frame_impl(include_preview: bool = True, preview_fraction: float
             preview_format = "webp"
         else:
             img = Image.fromarray(frame_arr[:, :, :3], "RGB")
-            img.save(buf, format="JPEG", quality=80)
+            q = getattr(state, "preview_jpeg_quality", 80)
+            img.save(buf, format="JPEG", quality=q)
         preview_bytes = buf.getvalue()
 
     # Path 2: Output — output enhancements at output resolution (async thread)

@@ -72,24 +72,28 @@ def _ssl_kwargs(args: argparse.Namespace) -> dict:
 
 
 def _run_demo_only(args: argparse.Namespace) -> None:
-    """WebGL shader demo + audio features; no PyTorch model."""
-    from easey_glyph.server.audio_visual_app import app as demo_app
+    """Full server without a pre-loaded checkpoint — user picks model from the UI."""
+    from easey_glyph.server.app import app, set_shell_flags
 
     import uvicorn
+
+    models_dir = Path(args.models_dir).resolve() if args.models_dir else (Path.cwd() / "models").resolve()
+    set_shell_flags(True, models_dir if models_dir.is_dir() else None)
 
     scheme = "https" if getattr(args, "ssl", False) else "http"
     url = f"{scheme}://localhost:{args.port}"
     hostname = socket.gethostname()
     print("Audio_2_Visual — Emir Fenina")
-    print("  Demo server: live audio on this machine → shader (no checkpoint).")
-    print(f"  Open: {url}")
-    print(f"  Also: {scheme}://{hostname}.local:{args.port}\n")
+    print("  No checkpoint — open the panel (C → AI Model) to load one at runtime.")
+    print(f"  Open:       {url}")
+    print(f"  Console:    {url}/full")
+    print(f"  Also:       {scheme}://{hostname}.local:{args.port}\n")
 
     _print_jam_banner(args.port)
     _maybe_open_browser(url, args.no_open)
 
     uvicorn.run(
-        demo_app,
+        app,
         host=args.host,
         port=args.port,
         log_level="warning",
